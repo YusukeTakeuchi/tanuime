@@ -2,7 +2,7 @@
 let luaAPI = #"""
 local script = ...
 local ime, rows = {}, {}
-local callbacks, providers = {}, {}
+local callbacks, providers, filters = {}, {}, {}
 local loading, notified = true, false
 local valid, numberType = utf8.len, math.type
 local function emit(...)
@@ -39,6 +39,11 @@ function ime.candidates(fn)
   providers[#providers+1] = fn
   add("provider")
 end
+function ime.filter(fn)
+  assert(loading and type(fn) == "function" and #filters < 32)
+  filters[#filters+1] = fn
+  add("filter")
+end
 function ime.insert(text) return {kind="insert", text=text} end
 function ime.commit(text) return {kind="commit", text=text} end
 function ime.notify(message)
@@ -63,7 +68,19 @@ loading = false
 
 local function dispatch(id, ctx)
   rows, notified = {}, false
-  if id > 0 then
+  if id == -1 then
+    local list, indices = ctx.candidates, {}
+    ctx.candidates = nil
+    for i,candidate in ipairs(list) do indices[candidate] = tostring(i) end
+    for _,fn in ipairs(filters) do
+      local result = fn(ctx, list)
+      if result ~= nil then
+        assert(type(result) == "table" and #result <= 4096)
+        list = result
+      end
+    end
+    for _,candidate in ipairs(list) do emit("index", indices[candidate]) end
+  elseif id > 0 then
     local result = callbacks[id](ctx)
     if type(result) == "string" then
       emit("action", result)

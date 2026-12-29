@@ -109,3 +109,23 @@ end)
 `ctx` は state、reading（対象の読み）、full_reading、text、segments（reading と text の配列）、segment_count、segment_index、candidate_count、candidate_index を含みます。番号は 1 始まりで、対象がなければ nil です。候補生成は文節ごとに行い、動的候補をユーザー辞書より先に表示します。動的候補は `learn=true` の場合だけ学習します。
 
 コールバックには入力内容が渡るため、信頼できる設定だけを使用してください。Lua 命令 1,000 件ごとに実行量と経過時間を確認します（設定時 200 万命令・50 ms、呼び出し時 25 万命令・10 ms）。ネイティブ関数の実行中はチェックされません。
+
+### 候補の絞り込みとアプリ別設定
+
+```lua
+ime.candidates(function(ctx)
+  if ctx.reading == "きょう" then
+    return {{text=ime.date("%Y-%m-%d"), annotation="今日"}}
+  end
+end)
+ime.filter(function(ctx, candidates)
+  if ctx.app ~= "com.apple.TextEdit" then return end
+  local out = {}
+  for _, c in ipairs(candidates) do
+    if c.source ~= "correction" then table.insert(out, c) end
+  end
+  return out
+end)
+```
+
+`ctx.app` は最前面のアプリのバンドル ID です。候補には text、source（lua / user / dictionary / kana / correction）、annotation（任意の注釈）、learn（学習対象）、learned（直近の選択）が含まれます。フィルターは渡された候補を並べ替えたり抜き出したりして配列で返します。新しい候補は `ime.candidates` で追加してください。登録順に適用し、最後に重複を除きます。空になった場合は元の読みを表示します。

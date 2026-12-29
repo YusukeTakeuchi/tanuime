@@ -79,3 +79,37 @@ import Testing
     #expect(date.count == 10)
     #expect(history.choice("いま") == date)
 }
+
+@MainActor @Test func filtersAndApplications() throws {
+    let s = Session(history: History())
+    s.applicationID = { "org.example.Editor" }
+    s.config = try Configuration(script: """
+    local ime = require('tanuime')
+    ime.word('きゃっぷ','Cap')
+    ime.candidates(function(ctx)
+      if ctx.app == 'org.example.Editor' then return {{text='hat', annotation='英語'}} end
+    end)
+    ime.filter(function(ctx, list)
+      if ctx.reading ~= 'きゃっぷ' then return {} end
+      assert(list[1].source == 'lua' and list[1].annotation == '英語' and not list[1].learn)
+      assert(list[2].source == 'user' and list[2].learn)
+      local out = {list[2], list[1]}
+      for _,v in ipairs(list) do
+        if v.source ~= 'correction' then table.insert(out, v) end
+      end
+      return out
+    end)
+    """)
+    s.insert("きゃっぷ", literal: true)
+    s.cycle()
+    let part = try #require(s.current)
+    #expect(part.candidates.prefix(2) == ["Cap", "hat"])
+    #expect(part.choices[1].annotation == "英語")
+    #expect(!part.candidates.contains("ギャップ"))
+    #expect(part.candidates.contains("キャップ"))
+    #expect(Set(part.candidates).count == part.candidates.count)
+    s.discard()
+    s.insert("かな", literal: true)
+    s.cycle()
+    #expect(s.current?.candidates == ["かな"])
+}

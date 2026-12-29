@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import KanaKanjiConverterModuleWithDefaultDictionary
 
 @MainActor
@@ -18,36 +18,35 @@ final class DictionaryEngine {
         textReplacer: .empty, specialCandidateProviders: [],
         metadata: nil)
 
-    func lookup(_ reading: String, preferred: String?) -> [String] {
+    func lookup(_ reading: String, preferred: String?) -> [Choice] {
         var text = ComposingText()
         text.insertAtCursorPosition(reading, inputStyle: .direct)
         defer { converter.stopComposition() }
         // Dictionary rubies are in katakana, including those for kanji and Latin outputs.
         let katakana = reading.applyingTransform(.hiraganaToKatakana, reverse: false) ?? reading
-        var exact = [String]()
-        var corrected = [String]()
+        var exact = [Choice]()
+        var corrected = [Choice]()
         for candidate in converter.requestCandidates(text, options: options).mainResults {
             // A prefix candidate would silently discard the rest of the active segment.
             var remainder = text
             remainder.prefixComplete(composingCount: candidate.composingCount)
             guard remainder.isEmpty else { continue }
             if candidate.data.map(\.ruby).joined() == katakana {
-                exact.append(candidate.text)
+                exact.append(Choice(text: candidate.text, source: "dictionary"))
             } else {
-                corrected.append(candidate.text)
+                corrected.append(Choice(text: candidate.text, source: "correction"))
             }
         }
-        exact += [reading, katakana]
-        // History may promote a choice within its group, never above a matching reading.
+        exact += [reading, katakana].map { Choice(text: $0, source: "kana") }
+        // Never promote a correction above a matching reading.
         if let preferred {
-            if exact.contains(preferred) {
-                exact.insert(preferred, at: 0)
+            if let i = exact.firstIndex(where: { $0.text == preferred }) {
+                exact.insert(exact.remove(at: i), at: 0)
             } else {
-                corrected.insert(preferred, at: 0)
+                corrected.insert(Choice(text: preferred, source: "correction"), at: 0)
             }
         }
-        var seen = Set<String>()
-        return (exact + corrected).filter { !$0.isEmpty && seen.insert($0).inserted }
+        return (exact + corrected).filter { !$0.text.isEmpty }
     }
 }
 
@@ -72,6 +71,7 @@ final class History {
 
 struct Choice {
     let text: String
+    let source: String
     var learn = true
     var annotation: String?
 }
@@ -94,6 +94,7 @@ final class Session {
         var value: String { directKana ?? choices[index].text }
     }
     var config = Configuration()
+    var applicationID: () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
     var state: String {
         if let current { return current.directKana == nil ? "converting" : "kana" }
         return display.isEmpty ? "idle" : "composing"
@@ -146,6 +147,7 @@ final class Session {
             "segments": parts.map { ["reading": $0.reading, "text": $0.value] },
             "segment_count": parts.count, "candidate_count": current?.choices.count ?? 0
         ]
+        ctx["app"] = applicationID()
         if let current {
             ctx["segment_index"] = active + 1
             if current.directKana == nil { ctx["candidate_index"] = current.index + 1 }
@@ -155,14 +157,22 @@ final class Session {
 
     private func segment(_ key: String) -> Segment {
         let preferred = config.history ? history.choice(key) : nil
-        var words = config.words[key] ?? []
-        if let preferred, words.contains(preferred) { words.insert(preferred, at: 0) }
-        let matches = DictionaryEngine.shared.lookup(key, preferred: preferred)
+        var words = (config.words[key] ?? []).map { Choice(text: $0, source: "user") }
+        var dynamic = config.dynamic(context(reading: key))
+        for i in dynamic.indices where dynamic[i].learn && dynamic[i].text == preferred {
+            dynamic.insert(dynamic.remove(at: i), at: 0)
+            break
+        }
+        if let i = words.firstIndex(where: { $0.text == preferred }) {
+            words.insert(words.remove(at: i), at: 0)
+        }
+        let custom = dynamic + words
+        let matches = DictionaryEngine.shared.lookup(key, preferred: custom.contains { $0.text == preferred } ? nil : preferred)
+        let filtered = config.filter(custom + matches, preferred: preferred, context: context(reading: key))
         var seen = Set<String>()
-        let dynamic = config.dynamic(context(reading: key))
-        let choices = dynamic + (words + matches).map { Choice(text: $0) }
-        return Segment(reading: key, choices: choices.filter { seen.insert($0.text).inserted },
-                       pageSize: config.pageSize)
+        var choices = filtered.filter { seen.insert($0.text).inserted }
+        if choices.isEmpty { choices = [Choice(text: key, source: "kana")] }
+        return Segment(reading: key, choices: choices, pageSize: config.pageSize)
     }
     func convertKana(_ kana: Kana) {
         guard !display.isEmpty else { return }

@@ -72,8 +72,9 @@ final class CandidatePanel: NSPanel {
         level = .init(rawValue: max(NSWindow.Level.popUpMenu.rawValue, clientLevel + 1))
         let page = segment.page
         let font = NSFont.systemFont(ofSize: 15)
-        let longest = segment.candidates[page].map {
-            ($0 as NSString).size(withAttributes: [.font: font]).width
+        let longest = segment.choices[page].map { choice in
+            let text = choice.text + (choice.annotation.map { "   " + $0 } ?? "")
+            return (text as NSString).size(withAttributes: [.font: font]).width
         }.max() ?? 0
         header.attributedStringValue = reading
         let headerHeight: CGFloat = 32
@@ -86,20 +87,26 @@ final class CandidatePanel: NSPanel {
             guard !row.isHidden else { continue }
             let index = page.lowerBound + row.tag
             let selected = index == segment.index
-            let value = segment.candidates[index]
+            let choice = segment.choices[index]
             let title = NSMutableAttributedString(string: "  \(row.tag + 1)    ", attributes: [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
                 .foregroundColor: selected ? NSColor.white : .secondaryLabelColor
             ])
-            title.append(NSAttributedString(string: value, attributes: [
+            title.append(NSAttributedString(string: choice.text, attributes: [
                 .font: font, .foregroundColor: selected ? NSColor.white : .labelColor
             ]))
+            if let note = choice.annotation {
+                title.append(NSAttributedString(string: "   " + note, attributes: [
+                    .font: NSFont.systemFont(ofSize: 12),
+                    .foregroundColor: selected ? NSColor.white : .secondaryLabelColor
+                ]))
+            }
             row.attributedTitle = title
             row.frame = NSRect(x: 5, y: size.height - headerHeight - 5 - CGFloat(row.tag + 1) * 27,
                                width: size.width - 10, height: 27)
             row.layer?.backgroundColor = selected ? NSColor.systemBlue.cgColor : nil
         }
-        footer.stringValue = "\(segment.index + 1) / \(segment.candidates.count)"
+        footer.stringValue = "\(segment.index + 1) / \(segment.choices.count)"
         footer.frame = NSRect(x: 8, y: 5, width: size.width - 18, height: 16)
         if !isVisible { orderFrontRegardless() }
     }

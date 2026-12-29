@@ -6,6 +6,7 @@ enum Binding: Equatable {
 
 struct Configuration {
     private var runtime: LuaRuntime?
+    private var hasFilters = false
     private var hasProviders = false
     var pageSize = 9
     var history = true
@@ -20,6 +21,7 @@ struct Configuration {
         runtime = lua
         for row in lua.rows {
             if row[0] == "provider" { hasProviders = true; continue }
+            if row[0] == "filter" { hasFilters = true; continue }
             let key = row[1]
             switch row[0] {
             case "page_size": pageSize = Int(key)!
@@ -54,9 +56,25 @@ struct Configuration {
         }
     }
 
+    func filter(_ choices: [Choice], preferred: String?, context: @autoclosure () -> [String: Any]) -> [Choice] {
+        guard hasFilters else { return choices }
+        var snapshot = context()
+        snapshot["candidates"] = choices.map { choice -> [String: Any] in
+            var item: [String: Any] = ["text": choice.text, "source": choice.source,
+                                       "learn": choice.learn, "learned": choice.text == preferred]
+            item["annotation"] = choice.annotation
+            return item
+        }
+        guard let rows = runtime?.call(-1, context: snapshot) else { return choices }
+        return rows.compactMap { row in
+            guard let n = Int(row[1]), choices.indices.contains(n - 1) else { return nil }
+            return choices[n - 1]
+        }
+    }
+
     func dynamic(_ context: @autoclosure () -> [String: Any]) -> [Choice] {
         guard hasProviders, let rows = runtime?.call(0, context: context()) else { return [] }
-        return rows.map { Choice(text: $0[1], learn: $0[2] == "true", annotation: $0[3] == " " ? nil : $0[3]) }
+        return rows.map { Choice(text: $0[1], source: "lua", learn: $0[2] == "true", annotation: $0[3] == " " ? nil : $0[3]) }
     }
 }
 
