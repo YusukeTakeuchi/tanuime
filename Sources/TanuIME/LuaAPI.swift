@@ -52,6 +52,7 @@ function ime.notify(message)
 end
 ime.date = date_string
 function ime.unmap(state,key) add("map",state,key,"pass") end
+function ime.romaji(sequence,text) add("romaji",sequence,text) end
 function ime.symbol(key,text) add("symbol",key,text) end
 function ime.word(reading,text) add("word",reading,text) end
 

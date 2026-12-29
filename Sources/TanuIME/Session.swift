@@ -99,6 +99,7 @@ final class Session {
         if let current { return current.directKana == nil ? "converting" : "kana" }
         return display.isEmpty ? "idle" : "composing"
     }
+    private var romanTable: RomanTable?
     private var input = ComposingText()
     private let history: History
     private(set) var parts: [Segment] = []
@@ -118,15 +119,17 @@ final class Session {
         return NSRange(location: String(input.convertTargetBeforeCursor).utf16.count, length: 0)
     }
     func insert(_ text: String, literal: Bool = false) {
+        // Retain the same table across reloads until this composition ends.
+        if input.isEmpty { romanTable = config.romanTable }
         // Let the romanization table consume both n's in ん (nni → んい, nnni → んに).
         if literal && input.convertTargetBeforeCursor.last == "n" {
             input.deleteBackwardFromCursorPosition(count: 1)
             input.insertAtCursorPosition("ん", inputStyle: .direct)
         }
-        input.insertAtCursorPosition(text, inputStyle: literal ? .direct : .roman2kana)
+        input.insertAtCursorPosition(text, inputStyle: literal ? .direct : (romanTable?.style ?? .roman2kana))
     }
     func cancel() {
-        if parts.isEmpty { input.stopComposition() }
+        if parts.isEmpty { discard(); return }
         parts = []
         active = 0
     }
@@ -136,6 +139,7 @@ final class Session {
     }
     func discard() {
         input.stopComposition()
+        romanTable = nil
         parts = []
         active = 0
     }

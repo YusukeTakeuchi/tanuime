@@ -1,10 +1,34 @@
 import Foundation
+import KanaKanjiConverterModuleWithDefaultDictionary
 
 enum Binding: Equatable {
     case action(Action), callback(Int), insert(String), commit(String)
 }
 
+// AzooKey keeps named tables globally. Reuse slots after the last
+// composition referencing a configuration releases its table.
+final class RomanTable {
+    @MainActor private static var slots = [String: WeakSlot]()
+    private struct WeakSlot { weak var owner: RomanTable? }
+    private let table: InputTable
+    init(_ rules: [String: String]) {
+        var map = [[InputTable.KeyElement]: [InputTable.ValueElement]]()
+        for (sequence, text) in rules {
+            map[sequence.map { .piece(.character($0)) }] = text.map { .character($0) }
+        }
+        table = InputTable(tables: [.defaultRomanToKana, InputTable(baseMapping: map)], order: .lastInputWins)
+    }
+
+    @MainActor lazy var style: InputStyle = {
+        let name = Self.slots.first { $0.value.owner == nil }?.key ?? "tanuime-\(Self.slots.count)"
+        Self.slots[name] = WeakSlot(owner: self)
+        InputStyleManager.registerInputStyle(table: table, for: name)
+        return .mapped(id: .tableName(name))
+    }()
+}
+
 struct Configuration {
+    private(set) var romanTable: RomanTable?
     private var runtime: LuaRuntime?
     private var hasFilters = false
     private var hasProviders = false
@@ -19,6 +43,7 @@ struct Configuration {
     init(script: String) throws {
         let lua = try LuaRuntime(script)
         runtime = lua
+        var rules = [String: String]()
         for row in lua.rows {
             if row[0] == "provider" { hasProviders = true; continue }
             if row[0] == "filter" { hasFilters = true; continue }
@@ -26,6 +51,11 @@ struct Configuration {
             switch row[0] {
             case "page_size": pageSize = Int(key)!
             case "history": history = key == "true"
+            case "romaji":
+                guard key.utf8.count <= 16, key.utf8.allSatisfy({ (97...122).contains($0) }) else {
+                    throw ConfigError.invalid
+                }
+                rules[key] = row[2]
             case "symbol":
                 guard key.count == 1 else { throw ConfigError.invalid }
                 symbols[key] = row[2]
@@ -43,6 +73,7 @@ struct Configuration {
             default: throw ConfigError.invalid
             }
         }
+        if !rules.isEmpty { romanTable = RomanTable(rules) }
     }
 
     func binding(_ state: String, _ key: String, context: @autoclosure () -> [String: Any] = [:]) -> Binding? {

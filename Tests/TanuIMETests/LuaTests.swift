@@ -113,3 +113,33 @@ import Testing
     s.cycle()
     #expect(s.current?.candidates == ["かな"])
 }
+
+@MainActor @Test func romanExtensions() throws {
+    let s = Session(history: History())
+    s.config = try Configuration(script: """
+    local ime = require('tanuime')
+    ime.romaji("zj", "↓")
+    ime.romaji("zk", "↑")
+    ime.romaji("ka", "ヵ")
+    """)
+    func type(_ keys: String) { for c in keys { s.insert(String(c)) } }
+    type("zjzkka")
+    #expect(s.finish() == "↓↑ヵ")
+    type("hannni")
+    #expect(s.finish() == "はんに")
+    type("hanni")
+    #expect(s.finish() == "はんい")
+    type("nihongo")
+    s.move(-1)
+    type("zj")
+    #expect(s.display == "にほん↓ご")
+    s.delete()
+    #expect(s.display == "にほんご")
+    s.discard()
+    type("z")
+    s.config = try Configuration(script: "require('tanuime').romaji('zj','左')")
+    type("j")
+    #expect(s.finish() == "↓")
+    type("zj")
+    #expect(s.finish() == "左")
+}
