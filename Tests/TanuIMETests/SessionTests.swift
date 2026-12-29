@@ -308,3 +308,18 @@ import Testing
     #expect(choice.annotation == "割合")
     #expect(Choice(text: "50%", source: "kana").displayAnnotation == "% 半角")
 }
+
+@MainActor @Test func fullWidthNumberCandidates() throws {
+    for (digits, wide) in [("123", "１２３"), ("007", "００７"), ("0", "０"), ("1234567890", "１２３４５６７８９０")] {
+        let session = Session(history: History())
+        for c in digits { session.insert(String(c), literal: true) }
+        #expect(session.display == digits)
+        session.cycle()
+        let segment = try #require(session.current)
+        #expect(segment.candidates.prefix(2).elementsEqual([digits, wide]))
+        #expect(segment.candidates.filter { $0 == wide }.count == 1)
+        #expect(segment.choices.prefix(2).map(\.displayAnnotation) == ["半角", "全角"])
+        session.cycle()
+        #expect(session.finish() == wide)
+    }
+}

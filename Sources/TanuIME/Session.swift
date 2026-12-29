@@ -44,6 +44,12 @@ final class DictionaryEngine {
             exact.insert(Choice(text: contextual, source: "dictionary"), at: 0)
         }
         exact += [reading, katakana].map { Choice(text: $0, source: "kana") }
+        if !reading.isEmpty, reading.allSatisfy({ $0.isASCII && $0.isNumber }),
+           let wide = reading.applyingTransform(.fullwidthToHalfwidth, reverse: true) {
+            let choice = exact.first { $0.text == wide } ?? Choice(text: wide, source: "kana")
+            exact.removeAll { $0.text == wide }
+            exact.insert(choice, at: 1)
+        }
         // Never promote a correction above a matching reading.
         if let preferred {
             if let i = exact.firstIndex(where: { $0.text == preferred }) {

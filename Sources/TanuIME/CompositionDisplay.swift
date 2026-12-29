@@ -22,6 +22,10 @@ extension Session {
 
 extension Choice {
     var displayAnnotation: String? {
+        if !text.isEmpty {
+            if text.allSatisfy({ $0.isASCII && $0.isNumber }) { return annotation ?? "半角" }
+            if text.allSatisfy({ ("０"..."９").contains($0) }) { return annotation ?? "全角" }
+        }
         let symbols = text.compactMap { c -> String? in
             guard let width = CompositionDisplay.symbolWidth(c) else { return nil }
             return text.count == 1 ? width : "\(c) \(width)"
