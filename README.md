@@ -68,3 +68,8 @@ defaults write local.inputmethod.TanuIME SaveHistory -bool false
 ## カスタマイズ
 
 キー割り当て、ユーザー辞書、変換候補、ローマ字入力の設定方法は [Lua 設定ガイド](docs/lua.md) を参照してください。
+
+## ライセンス
+
+TanuIME は [MIT ライセンス](LICENSE) で公開しています。
+同梱の Lua には [Lua のライセンス](Scripts/Lua-LICENSE) が適用されます。変換エンジンと辞書にはそれぞれのライセンスが適用されます。
