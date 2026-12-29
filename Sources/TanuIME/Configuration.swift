@@ -35,12 +35,18 @@ struct Configuration {
     var pageSize = 9
     var history = true
     var symbols = [String: String]()
-    var words = [String: [String]]()
+    var words = [String: [Choice]]()
     var bindings = [String: [String: Binding]]()
 
     init() {}
 
-    init(script: String) throws {
+    init(file: URL) throws {
+        let script = try String(contentsOf: file, encoding: .utf8)
+        try self.init(script: script, directory: file.deletingLastPathComponent())
+    }
+
+    init(script: String, directory: URL = Settings.url.deletingLastPathComponent()) throws {
+        var importer = DictionaryImport(directory: directory)
         let lua = try LuaRuntime(script)
         runtime = lua
         var rules = [String: String]()
@@ -61,7 +67,9 @@ struct Configuration {
             case "symbol":
                 guard key.count == 1 else { throw ConfigError.invalid }
                 symbols[key] = row[2]
-            case "word": words[key, default: []].append(row[2])
+            case "word": words[key, default: []].append(Choice(text: row[2], source: "user"))
+            case "dictionary":
+                try importer.load(path: key, format: row[2], encoding: row[3], into: &words)
             case "notify": Notice.show(key)
             case "map", "callback":
                 guard ["*", "idle", "composing", "converting", "kana"].contains(key) else { throw ConfigError.invalid }
@@ -118,20 +126,22 @@ final class Settings {
     private var loaded = Configuration()
     var disabled = false
     var current: Configuration { disabled ? Configuration() : loaded }
-    private(set) var failed = false
+    private(set) var failure: String?
+    var failed: Bool { failure != nil }
 
     init(url: URL = Settings.url) { reload(url: url) }
 
     func reload(url: URL = Settings.url) {
         do {
-            let script = try String(contentsOf: url, encoding: .utf8)
-            loaded = try Configuration(script: script)
-            failed = false
+            loaded = try Configuration(file: url)
+            failure = nil
         } catch CocoaError.fileReadNoSuchFile {
             loaded = Configuration()
-            failed = false
+            failure = nil
+        } catch let error as DictionaryImport.Failure {
+            failure = error.message
         } catch {
-            failed = true
+            failure = "設定ファイルを確認してください。"
         }
     }
 }

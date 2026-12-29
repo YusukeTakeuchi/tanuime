@@ -161,7 +161,7 @@ final class Session {
 
     private func segment(_ key: String) -> Segment {
         let preferred = config.history ? history.choice(key) : nil
-        var words = (config.words[key] ?? []).map { Choice(text: $0, source: "user") }
+        var words = config.words[key] ?? []
         var dynamic = config.dynamic(context(reading: key))
         for i in dynamic.indices where dynamic[i].learn && dynamic[i].text == preferred {
             dynamic.insert(dynamic.remove(at: i), at: 0)

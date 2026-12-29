@@ -19,6 +19,46 @@ ime.unmap("composing", "<C-k>")
 - キーは英字や記号、`<Space>`、`<Return>`、`<Esc>`、`<Backspace>`、`<Tab>`、`<Left>`、`<Right>`、`<Up>`、`<Down>`。修飾キーは Control、Option、Command、Shift の順に `<C-A-D-S-f>` のように書きます。OS が先に処理するキーには適用できません。
 - 操作名は `commit`、`cancel`、`backspace`、`convert`、`next_candidate`、`prev_candidate`、`next_segment`、`prev_segment`、`expand_segment`、`shrink_segment`、`cursor_left`、`cursor_right`、`hiragana`、`katakana`、`half_space`、`pass`。`unmap` は `pass` と同じく未確定入力を確定し、キーをアプリに渡します。
 
+## 辞書ファイルを読み込む
+
+たとえば、次の内容を UTF-8 の `~/.config/tanuime/words.csv` に保存します。
+
+```csv
+たぬいめ,TanuIME
+たぬ,狸
+たぬ,🦝
+```
+
+`init.lua` に次の行を追加し、入力メニューで「設定を再読み込み」を選びます。
+
+```lua
+local ime = require("tanuime")
+ime.import_dictionary("words.csv")
+```
+
+辞書は設定ファイルを基準にした相対パスで指定します。サブディレクトリも使えます。絶対パス、`..`、シンボリックリンクは使えません。辞書を更新したら設定を再読み込みしてください。
+
+### 形式と文字コード
+
+`ime.import_dictionary(path, options)` の第2引数は省略できます。`format` の既定値は `"auto"` で、最初のデータ行から形式を判定します。
+
+| format | 読み込む内容 |
+|---|---|
+| `"tsv"` | タブ区切り。Google 日本語入力や Microsoft IME などのテキスト出力で、先頭の 2 列が読みと単語のもの。品詞やコメントは無視します。 |
+| `"csv"` | カンマ区切り。先頭の 2 列が読みと単語。二重引用符で囲んだカンマと `""` による引用符に対応します。フィールド内改行は使えません。 |
+| `"skk"` | `たぬ /狸;動物/タヌ/` のような送り仮名なしの候補。セミコロン以降を注釈として表示します。送り仮名ありの項目と Lisp 式は読み飛ばします。 |
+
+空行と `!`、`#`、`;;` で始まる行は無視します。`encoding` の既定値は `"auto"` で、UTF-8（BOM の有無を問わず）と BOM 付き UTF-16 に対応します。Shift JIS や EUC-JP は明示してください。
+
+```lua
+ime.import_dictionary("dict/ime.txt", {format="tsv", encoding="shift_jis"})
+ime.import_dictionary("dict/SKK-JISYO.L", {format="skk", encoding="euc-jp"})
+```
+
+複数の辞書と `ime.word` は登録順にまとめ、`source="user"` の候補として履歴とフィルターを適用します。辞書ファイル自体には書き込みません。辞書が開けない、形式が不正、読み込める単語がない場合は、再読み込み前の設定を維持します。入力メニューまたは [ターミナル](#ターミナルで設定を試す) でエラーを確認できます。
+
+辞書は合計 32 ファイル、16 MiB、50 万候補までです。1 行は UTF-8 換算で 64 KiB、読みと単語はそれぞれ 4 KiB までです。辞書の内容は Lua の戻り値のサイズ制限には含まれません。
+
 ## 関数と動的候補
 
 ```lua
@@ -80,7 +120,7 @@ ime.romaji("zl", "→")
 
 ## 実行環境と制限
 
-Lua 5.4.8（[公式ソース](https://www.lua.org/ftp/lua-5.4.8.tar.gz)、[ライセンス](../Scripts/Lua-LICENSE)）を静的に組み込みます。設定は UTF-8 で最大 256 KiB、Lua のメモリは 8 MiB です。外部ファイルや OS コマンド、debug、外部モジュールは利用できません。
+Lua 5.4.8（[公式ソース](https://www.lua.org/ftp/lua-5.4.8.tar.gz)、[ライセンス](../Scripts/Lua-LICENSE)）を静的に組み込みます。設定は UTF-8 で最大 256 KiB、Lua のメモリは 8 MiB です。辞書の読み込みを除き、Lua から外部ファイルにはアクセスできません。OS コマンド、debug、外部モジュールも利用できません。
 
 コールバックには入力内容が渡るため、信頼できる設定だけを使用してください。Lua 命令 1,000 件ごとに実行量と経過時間を確認します（設定時 200 万命令・50 ms、呼び出し時 25 万命令・10 ms）。ネイティブ関数の実行中は、この命令数によるチェックは行われません。
 

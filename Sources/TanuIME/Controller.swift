@@ -151,7 +151,7 @@ final class Controller: IMKInputController {
         let menu = NSMenu()
         let settings = Settings.shared
         menu.addItem(withTitle: "設定ファイルを開く", action: #selector(editLua(_:)), keyEquivalent: "")
-        let title = settings.failed ? "設定を再読み込み（前回失敗）" : "設定を再読み込み"
+        let title = "設定を再読み込み" + (settings.failure.map { "（" + $0 + "）" } ?? "")
         menu.addItem(withTitle: title, action: #selector(reloadLua(_:)), keyEquivalent: "")
         let item = menu.addItem(withTitle: "Lua を一時的に無効化", action: #selector(toggleLua(_:)), keyEquivalent: "")
         item.state = settings.disabled ? .on : .off

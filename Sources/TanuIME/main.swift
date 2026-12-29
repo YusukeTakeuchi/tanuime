@@ -6,7 +6,10 @@ MainActor.assumeIsolated {
         let session = Session(history: History())
         if args.count == 5, args[3] == "--config" {
             do {
-                session.config = try Configuration(script: String(contentsOfFile: args[4], encoding: .utf8))
+                session.config = try Configuration(file: URL(fileURLWithPath: args[4]))
+            } catch let error as DictionaryImport.Failure {
+                FileHandle.standardError.write(Data((error.message + "\n").utf8))
+                exit(1)
             } catch {
                 FileHandle.standardError.write(Data("設定を読み込めませんでした。\n".utf8))
                 exit(1)
@@ -32,6 +35,8 @@ MainActor.assumeIsolated {
               let server = IMKServer(name: name, bundleIdentifier: bundle.bundleIdentifier) else {
             fatalError("Launch TanuIME.app or use --convert <romaji>")
         }
+        // Load dictionaries before the first key event.
+        _ = Settings.shared
         withExtendedLifetime(server) { app.run() }
     }
 }

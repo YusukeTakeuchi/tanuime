@@ -57,6 +57,11 @@ ime.date = date_string
 function ime.unmap(state,key) add("map",state,key,"pass") end
 function ime.romaji(sequence,text) add("romaji",sequence,text) end
 function ime.symbol(key,text) add("symbol",key,text) end
+function ime.import_dictionary(path, options)
+  options = options or {}
+  for key in pairs(options) do assert(key == "format" or key == "encoding") end
+  add("dictionary", path, options.format or "auto", options.encoding or "auto")
+end
 function ime.word(reading,text) add("word",reading,text) end
 
 local env = {
