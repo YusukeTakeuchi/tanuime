@@ -18,12 +18,13 @@ final class DictionaryEngine {
         textReplacer: .empty, specialCandidateProviders: [],
         metadata: nil)
 
-    func lookup(_ reading: String, preferred: String?) -> [Choice] {
+    func lookup(_ reading: String, preferred: String?, contextual: String? = nil) -> (choices: [Choice], best: Candidate?) {
         var text = ComposingText()
         text.insertAtCursorPosition(reading, inputStyle: .direct)
         defer { converter.stopComposition() }
         // Dictionary rubies are in katakana, including those for kanji and Latin outputs.
         let katakana = reading.applyingTransform(.hiraganaToKatakana, reverse: false) ?? reading
+        var best: Candidate?
         var exact = [Choice]()
         var corrected = [Choice]()
         for candidate in converter.requestCandidates(text, options: options).mainResults {
@@ -32,10 +33,15 @@ final class DictionaryEngine {
             remainder.prefixComplete(composingCount: candidate.composingCount)
             guard remainder.isEmpty else { continue }
             if candidate.data.map(\.ruby).joined() == katakana {
+                if best == nil { best = candidate }
                 exact.append(Choice(text: candidate.text, source: "dictionary"))
             } else {
                 corrected.append(Choice(text: candidate.text, source: "correction"))
             }
+        }
+        if let contextual {
+            exact.removeAll { $0.text == contextual }
+            exact.insert(Choice(text: contextual, source: "dictionary"), at: 0)
         }
         exact += [reading, katakana].map { Choice(text: $0, source: "kana") }
         // Never promote a correction above a matching reading.
@@ -46,7 +52,51 @@ final class DictionaryEngine {
                 corrected.insert(Choice(text: preferred, source: "correction"), at: 0)
             }
         }
-        return (exact + corrected).filter { !$0.text.isEmpty }
+        return ((exact + corrected).filter { !$0.text.isEmpty }, best)
+    }
+
+    // Some dictionary entries span a boundary, e.g. 私 + は学校 + に行く.
+    // azooKey uses connection IDs 147...368 for particles.
+    private func leadingParticle(in item: DicdataElement) -> String? {
+        let particles = 147...368
+        guard particles.contains(item.lcid), !particles.contains(item.rcid) else { return nil }
+        let prefixes = ["から", "まで", "より", "は", "が", "を", "に", "で", "へ", "と", "の", "も"]
+        return prefixes.first { prefix in
+            item.word.hasPrefix(prefix) && item.word.count > prefix.count &&
+                item.ruby.hasPrefix(prefix.applyingTransform(.hiraganaToKatakana, reverse: false) ?? prefix)
+        }
+    }
+
+    // Use clause boundaries from the full sentence, preserving the original kana.
+    func clauses(_ candidate: Candidate, reading: String) -> [(reading: String, text: String)] {
+        var data = candidate.data[...]
+        var rest = reading[...]
+        var result: [(reading: String, text: String)] = []
+        while !data.isEmpty {
+            let clause = Candidate.makePrefixClauseCandidate(data: data)
+            guard !clause.data.isEmpty else { return [] }
+            var text = ""
+            var length = 0
+            for item in clause.data {
+                if length > 0, let particle = leadingParticle(in: item) {
+                    let boundary = length + particle.count
+                    guard boundary < rest.count else { return [] }
+                    result.append((String(rest.prefix(boundary)), text + particle))
+                    rest = rest.dropFirst(boundary)
+                    text = String(item.word.dropFirst(particle.count))
+                    length = item.ruby.count - particle.count
+                } else {
+                    text += item.word
+                    length += item.ruby.count
+                }
+            }
+            guard length > 0, length <= rest.count, !text.isEmpty else { return [] }
+            result.append((String(rest.prefix(length)), text))
+            rest = rest.dropFirst(length)
+            data = data.dropFirst(clause.data.count)
+        }
+        guard rest.isEmpty, result.map(\.text).joined() == candidate.text else { return [] }
+        return result
     }
 }
 
@@ -159,7 +209,7 @@ final class Session {
         return ctx
     }
 
-    private func segment(_ key: String) -> Segment {
+    private func segments(_ key: String, split: Bool = false, contextual: String? = nil) -> [Segment] {
         let preferred = config.history ? history.choice(key) : nil
         var words = config.words[key] ?? []
         var dynamic = config.dynamic(context(reading: key))
@@ -171,12 +221,21 @@ final class Session {
             words.insert(words.remove(at: i), at: 0)
         }
         let custom = dynamic + words
-        let matches = DictionaryEngine.shared.lookup(key, preferred: custom.contains { $0.text == preferred } ? nil : preferred)
+        let engine = DictionaryEngine.shared
+        let (matches, best) = engine.lookup(key, preferred: custom.contains { $0.text == preferred } ? nil : preferred,
+                                            contextual: contextual)
+        // Keep whole-reading user entries intact. Manual boundary edits also stay intact.
+        if split, custom.isEmpty, let best {
+            let clauses = engine.clauses(best, reading: key)
+            if clauses.count > 1 {
+                return clauses.flatMap { segments($0.reading, contextual: $0.text) }
+            }
+        }
         let filtered = config.filter(custom + matches, preferred: preferred, context: context(reading: key))
         var seen = Set<String>()
         var choices = filtered.filter { seen.insert($0.text).inserted }
         if choices.isEmpty { choices = [Choice(text: key, source: "kana")] }
-        return Segment(reading: key, choices: choices, pageSize: config.pageSize)
+        return [Segment(reading: key, choices: choices, pageSize: config.pageSize)]
     }
     func convertKana(_ kana: Kana) {
         guard !display.isEmpty else { return }
@@ -197,11 +256,11 @@ final class Session {
     func cycle(_ delta: Int = 1) {
         guard !display.isEmpty else { return }
         guard let current else {
-            parts = [segment(reading)]
+            parts = segments(reading, split: true)
             return
         }
         if current.directKana != nil {
-            parts[active] = segment(current.reading)
+            parts.replaceSubrange(active...active, with: segments(current.reading, split: current.choices.isEmpty))
             return
         }
         let n = current.choices.count
@@ -221,8 +280,8 @@ final class Session {
         let joined = parts[active..<end].map(\.reading).joined()
         let size = current.reading.count + delta
         guard (1...joined.count).contains(size) else { return }
-        var replacement = [segment(String(joined.prefix(size)))]
-        if size < joined.count { replacement.append(segment(String(joined.dropFirst(size)))) }
+        var replacement = segments(String(joined.prefix(size)))
+        if size < joined.count { replacement += segments(String(joined.dropFirst(size))) }
         parts.replaceSubrange(active..<end, with: replacement)
     }
     func finish() -> String {

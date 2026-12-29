@@ -208,10 +208,7 @@ import Testing
 }
 
 @MainActor @Test func matchReadingAcrossWords() throws {
-    let session = Session(history: History())
-    session.insert("はしをわたる", literal: true)
-    session.cycle()
-    let values = try #require(session.current?.candidates)
+    let values = DictionaryEngine.shared.lookup("はしをわたる", preferred: nil).choices.map(\.text)
     let bridge = try #require(values.firstIndex(of: "橋を渡る"))
     let corrected = try #require(values.firstIndex(of: "恥を渡る"))
     #expect(bridge < corrected)
@@ -246,4 +243,31 @@ import Testing
     for other in [" ", "!", "1", "あ", "AB", ""] {
         #expect(JIS.letter(other, shifted: true) == nil)
     }
+}
+
+@MainActor @Test func automaticClauses() throws {
+    let session = Session(history: History())
+    session.insert("はしをわたる", literal: true)
+    session.apply(.nextCandidate)
+    try #require(session.parts.map(\.reading) == ["はしを", "わたる"])
+    #expect(session.display == "橋を渡る")
+    #expect(session.active == 0)
+    session.apply(.nextSegment)
+    #expect(session.selection == NSRange(location: 2, length: 2))
+    session.apply(.nextCandidate)
+    let changed = session.display
+    #expect(changed.hasPrefix("橋を") && changed != "橋を渡る")
+    session.apply(.prevSegment)
+    #expect(session.active == 0)
+    #expect(session.finish() == changed)
+}
+
+@MainActor @Test func combinedParticleEntries() {
+    let session = Session(history: History())
+    session.insert("わたしはがっこうにいく", literal: true)
+    session.cycle()
+    #expect(session.parts.map(\.reading) == ["わたしは", "がっこうに", "いく"])
+    #expect(session.display == "私は学校に行く")
+    session.cancel()
+    #expect(session.finish() == "わたしはがっこうにいく")
 }
