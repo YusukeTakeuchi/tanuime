@@ -20,7 +20,31 @@ extension Session {
     }
 }
 
+extension Choice {
+    var displayAnnotation: String? {
+        let symbols = text.compactMap { c -> String? in
+            guard let width = CompositionDisplay.symbolWidth(c) else { return nil }
+            return text.count == 1 ? width : "\(c) \(width)"
+        }
+        guard !symbols.isEmpty else { return annotation }
+        return (symbols + [annotation].compactMap { $0 }).joined(separator: "  ")
+    }
+}
+
 enum CompositionDisplay {
+    static func symbolWidth(_ character: Character) -> String? {
+        guard character.unicodeScalars.count == 1, let scalar = character.unicodeScalars.first else { return nil }
+        switch scalar.value {
+        case 0x21...0x2F, 0x3A...0x40, 0x5B...0x60, 0x7B...0x7E, 0xA5,
+             0xFF61...0xFF65, 0xFF70, 0xFFE8...0xFFEE:
+            return "半角"
+        case 0x3001...0x3003, 0x3008...0x3011, 0x3014...0x301F, 0x3030, 0x30FB, 0x30FC,
+             0xFF01...0xFF0F, 0xFF1A...0xFF20, 0xFF3B...0xFF40, 0xFF5B...0xFF60, 0xFFE0...0xFFE6:
+            return "全角"
+        default: return nil
+        }
+    }
+
     // Keep both boundaries of the active reading visible even for long sentences.
     static func header(_ readings: [String], active: Int) -> NSAttributedString {
         let result = NSMutableAttributedString()

@@ -73,7 +73,7 @@ final class CandidatePanel: NSPanel {
         let page = segment.page
         let font = NSFont.systemFont(ofSize: 15)
         let longest = segment.choices[page].map { choice in
-            let text = choice.text + (choice.annotation.map { "   " + $0 } ?? "")
+            let text = choice.text + (choice.displayAnnotation.map { "   " + $0 } ?? "")
             return (text as NSString).size(withAttributes: [.font: font]).width
         }.max() ?? 0
         header.attributedStringValue = reading
@@ -95,7 +95,7 @@ final class CandidatePanel: NSPanel {
             title.append(NSAttributedString(string: choice.text, attributes: [
                 .font: font, .foregroundColor: selected ? NSColor.white : .labelColor
             ]))
-            if let note = choice.annotation {
+            if let note = choice.displayAnnotation {
                 title.append(NSAttributedString(string: "   " + note, attributes: [
                     .font: NSFont.systemFont(ofSize: 12),
                     .foregroundColor: selected ? NSColor.white : .secondaryLabelColor

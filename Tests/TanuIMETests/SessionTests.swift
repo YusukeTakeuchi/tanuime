@@ -297,3 +297,14 @@ import Testing
     session.cancel()
     #expect(session.finish() == "わたしはがっこうにいく")
 }
+
+@Test func symbolAnnotations() {
+    for c in "%+¥\\|_｡｢｣､･" { #expect(CompositionDisplay.symbolWidth(c) == "半角") }
+    for c in "％＋￥＼｜＿。「」、・ー〜" { #expect(CompositionDisplay.symbolWidth(c) == "全角") }
+    for c in "aあ字1１🙂" { #expect(CompositionDisplay.symbolWidth(c) == nil) }
+    #expect(Choice(text: "%", source: "kana").displayAnnotation == "半角")
+    let choice = Choice(text: "％", source: "lua", annotation: "割合")
+    #expect(choice.displayAnnotation == "全角  割合")
+    #expect(choice.annotation == "割合")
+    #expect(Choice(text: "50%", source: "kana").displayAnnotation == "% 半角")
+}
