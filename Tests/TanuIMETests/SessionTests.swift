@@ -46,7 +46,7 @@ import Testing
 
 @MainActor @Test func editing() {
     let s = Session(history: History())
-    for c in "konnichiha" { s.insert(String(c)) }
+    for c in "konnnichiha" { s.insert(String(c)) }
     #expect(s.display == "こんにちは")
     s.delete()
     s.insert("わ", literal: true)
@@ -55,12 +55,27 @@ import Testing
     #expect(s.finish() == "ん")
 }
 
+@MainActor @Test func doubleNConsumesBothKeys() {
+    let s = Session(history: History())
+    for c in "hanni" { s.insert(String(c)) }
+    #expect(s.display == "はんい")
+    s.cycle()
+    #expect(s.current?.candidates.contains("範囲") == true)
+    s.cancel()
+    #expect(s.finish() == "はんい")
+    for (keys, expected) in [("hannni", "はんに"), ("rennai", "れんあい"),
+                             ("sennyuu", "せんゆう"), ("honn", "ほん")] {
+        for c in keys { s.insert(String(c)) }
+        #expect(s.finish() == expected)
+    }
+}
+
 @MainActor @Test func nasalBeforePunctuation() {
     let s = Session(history: History())
     for c in "hon" { s.insert(String(c)) }
     s.insert("。", literal: true)
     #expect(s.finish() == "ほん。")
-    for c in "hannou" { s.insert(String(c)) }
+    for c in "hannnou" { s.insert(String(c)) }
     #expect(s.finish() == "はんのう")
 }
 

@@ -67,7 +67,6 @@ final class Session {
     private let history: History
     private var parts: [Segment] = []
     private var active = 0
-    private var afterDoubleN = false
     init(history: History = .shared) { self.history = history }
     var current: Segment? { parts.isEmpty ? nil : parts[active] }
     var reading: String {
@@ -83,26 +82,19 @@ final class Session {
         return NSRange(location: String(input.convertTargetBeforeCursor).utf16.count, length: 0)
     }
     func insert(_ text: String, literal: Bool = false) {
-        // In "konnichiha" the second n completes ん and also starts に.
-        let previousN = input.convertTargetBeforeCursor.last == "n"
-        if afterDoubleN, !literal, text.count == 1, "aiueoy".contains(text) {
-            input.insertAtCursorPosition("n", inputStyle: .roman2kana)
-        }
-        afterDoubleN = previousN && !literal && text == "n"
-        if previousN && literal {
+        // Let the romanization table consume both n's in ん (nni → んい, nnni → んに).
+        if literal && input.convertTargetBeforeCursor.last == "n" {
             input.deleteBackwardFromCursorPosition(count: 1)
             input.insertAtCursorPosition("ん", inputStyle: .direct)
         }
         input.insertAtCursorPosition(text, inputStyle: literal ? .direct : .roman2kana)
     }
     func cancel() {
-        afterDoubleN = false
         if parts.isEmpty { input.stopComposition() }
         parts = []
         active = 0
     }
     func delete() {
-        afterDoubleN = false
         if parts.isEmpty { input.deleteBackwardFromCursorPosition(count: 1) }
         else { cancel() }
     }
@@ -128,7 +120,6 @@ final class Session {
         parts[active].index = (current.index + n + delta) % n
     }
     func move(_ delta: Int, resize: Bool = false) {
-        afterDoubleN = false
         guard let current else {
             _ = input.moveCursorFromCursorPosition(count: delta)
             return
@@ -147,7 +138,6 @@ final class Session {
         parts.replaceSubrange(active..<end, with: replacement)
     }
     func finish() -> String {
-        afterDoubleN = false
         let result = parts.isEmpty ? reading : display
         for part in parts { history.learn(part.reading, part.value) }
         input.stopComposition()
