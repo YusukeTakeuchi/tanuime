@@ -5,12 +5,15 @@ local ime, rows = {}, {}
 local callbacks, providers, filters = {}, {}, {}
 local loading, notified = true, false
 local valid, numberType = utf8.len, math.type
+local bytes = 0
 local function emit(...)
   assert(#rows < 4096)
   local row = {...}
   for i = 1, select("#", ...) do
     local v = row[i]
     assert(type(v) == "string" and #v > 0 and #v <= 4096 and valid(v))
+    bytes = bytes + #v
+    assert(bytes <= 524288)
   end
   rows[#rows+1] = row
 end
@@ -63,12 +66,19 @@ local env = {
   table=table, math=math, utf8=utf8, string=string, _VERSION=_VERSION
 }
 string.dump = nil
+-- table.move can traverse an unbounded sparse range in native code.
+local move = table.move
+function table.move(t, first, last, dest, target)
+  assert(numberType(first) == "integer" and numberType(last) == "integer")
+  assert(last - first >= 0 and last - first < 65536 or last < first)
+  return move(t, first, last, dest, target)
+end
 bind(script, env)
 script()
 loading = false
 
 local function dispatch(id, ctx)
-  rows, notified = {}, false
+  rows, notified, bytes = {}, false, 0
   if id == -1 then
     local list, indices = ctx.candidates, {}
     ctx.candidates = nil

@@ -143,3 +143,30 @@ import Testing
     type("zj")
     #expect(s.finish() == "左")
 }
+
+@MainActor @Test func callbackRecovery() throws {
+    let s = Session(history: History())
+    s.config = try Configuration(script: """
+    local ime = require("tanuime")
+    ime.map("*", "a", function() table.move({}, 1, math.maxinteger, 1) end)
+    ime.map("*", "b", function() return string.match(string.rep("x", 100), "x*x*x*x*x*x*x*x*y") end)
+    ime.map("*", "c", function() return "cancel" end)
+    ime.candidates(function() error("invalid") end)
+    ime.filter(function() return {"invalid"} end)
+    """)
+    #expect(s.config.binding("idle", "a") == nil)
+    #expect(s.config.binding("idle", "b") == nil)
+    #expect(s.config.binding("idle", "c") == .action(.cancel))
+    s.insert("にほんご", literal: true)
+    s.cycle()
+    #expect(s.current?.candidates.contains("日本語") == true)
+}
+
+@MainActor @Test func keyResolution() throws {
+    let e = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .control,
+                                          timestamp: 0, windowNumber: 0, context: nil, characters: "\u{b}",
+                                          charactersIgnoringModifiers: "k", isARepeat: false, keyCode: 40))
+    #expect(Keymap.standard(e, state: "composing") == .katakana)
+    let config = try Configuration(script: "require('tanuime').map('composing','<C-k>','hiragana')")
+    #expect(config.binding("composing", Keymap.key(e)) == .action(.hiragana))
+}

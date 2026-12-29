@@ -1,9 +1,27 @@
 import InputMethodKit
 
 MainActor.assumeIsolated {
-    if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--convert" {
+    let args = CommandLine.arguments
+    if args.count >= 3, args[1] == "--convert" {
         let session = Session(history: History())
-        for ch in CommandLine.arguments[2] { session.insert(String(ch)) }
+        if args.count == 5, args[3] == "--config" {
+            do {
+                session.config = try Configuration(script: String(contentsOfFile: args[4], encoding: .utf8))
+            } catch {
+                FileHandle.standardError.write(Data("設定を読み込めませんでした。\n".utf8))
+                exit(1)
+            }
+        } else if args.count != 3 {
+            exit(2)
+        }
+        for ch in args[2] {
+            let key = String(ch)
+            if let symbol = session.config.symbols[key] {
+                session.insert(symbol, literal: true)
+            } else {
+                session.insert(key)
+            }
+        }
         print(session.reading)
         session.cycle()
         print(session.current?.candidates.joined(separator: " / ") ?? "")

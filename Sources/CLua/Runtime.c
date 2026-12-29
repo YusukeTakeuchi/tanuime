@@ -34,6 +34,14 @@ static void check(lua_State *L, lua_Debug *ar) {
         luaL_error(L, "execution limit");
 }
 
+void tanu_check_search(lua_State *L) {
+    void *ud;
+    lua_getallocf(L, &ud);
+    Runtime *vm = ud;
+    if (clock_gettime_nsec_np(CLOCK_MONOTONIC) >= vm->deadline)
+        luaL_error(L, "search timeout");
+}
+
 Runtime *runtime_new(void) {
     Runtime *vm = calloc(1, sizeof(Runtime));
     if (vm && !(vm->L = lua_newstate(allocate, vm))) {
@@ -97,7 +105,7 @@ int runtime_load(Runtime *vm, const char *api, const char *script, size_t size) 
     lua_pushlightuserdata(L, (void *)api);
     lua_pushlightuserdata(L, (void *)script);
     lua_pushinteger(L, size);
-    return lua_pcall(L, 3, 1, 0);
+    return lua_pcall(L, 3, 1, 0) || clock_gettime_nsec_np(CLOCK_MONOTONIC) >= vm->deadline;
 }
 
 size_t runtime_count(Runtime *vm) {
@@ -167,5 +175,5 @@ int runtime_call(Runtime *vm, int id, const void *context) {
     lua_pushcfunction(L, dispatch);
     lua_pushinteger(L, id);
     lua_pushlightuserdata(L, (void *)context);
-    return lua_pcall(L, 2, 1, 0);
+    return lua_pcall(L, 2, 1, 0) || clock_gettime_nsec_np(CLOCK_MONOTONIC) >= vm->deadline;
 }

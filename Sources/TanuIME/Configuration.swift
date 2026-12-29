@@ -49,7 +49,9 @@ struct Configuration {
             if row[0] == "filter" { hasFilters = true; continue }
             let key = row[1]
             switch row[0] {
-            case "page_size": pageSize = Int(key)!
+            case "page_size":
+                guard let size = Int(key), (1...9).contains(size) else { throw ConfigError.invalid }
+                pageSize = size
             case "history": history = key == "true"
             case "romaji":
                 guard key.utf8.count <= 16, key.utf8.allSatisfy({ (97...122).contains($0) }) else {
