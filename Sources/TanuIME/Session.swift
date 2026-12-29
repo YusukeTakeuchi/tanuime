@@ -18,16 +18,36 @@ final class DictionaryEngine {
         textReplacer: .empty, specialCandidateProviders: [],
         metadata: nil)
 
-    func lookup(_ reading: String) -> [String] {
+    func lookup(_ reading: String, preferred: String?) -> [String] {
         var text = ComposingText()
         text.insertAtCursorPosition(reading, inputStyle: .direct)
         defer { converter.stopComposition() }
-        return converter.requestCandidates(text, options: options).mainResults.compactMap { candidate in
+        // Dictionary rubies are in katakana, including those for kanji and Latin outputs.
+        let katakana = reading.applyingTransform(.hiraganaToKatakana, reverse: false) ?? reading
+        var exact = [String]()
+        var corrected = [String]()
+        for candidate in converter.requestCandidates(text, options: options).mainResults {
             // A prefix candidate would silently discard the rest of the active segment.
             var remainder = text
             remainder.prefixComplete(composingCount: candidate.composingCount)
-            return remainder.isEmpty ? candidate.text : nil
+            guard remainder.isEmpty else { continue }
+            if candidate.data.map(\.ruby).joined() == katakana {
+                exact.append(candidate.text)
+            } else {
+                corrected.append(candidate.text)
+            }
         }
+        exact += [reading, katakana]
+        // History may promote a choice within its group, never above a matching reading.
+        if let preferred {
+            if exact.contains(preferred) {
+                exact.insert(preferred, at: 0)
+            } else {
+                corrected.insert(preferred, at: 0)
+            }
+        }
+        var seen = Set<String>()
+        return (exact + corrected).filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 }
 
@@ -102,11 +122,8 @@ final class Session {
         else { cancel() }
     }
     private func segment(_ key: String) -> Segment {
-        var values = [history.choice(key)].compactMap { $0 }
-        values += DictionaryEngine.shared.lookup(key)
-        values += [key, key.applyingTransform(.hiraganaToKatakana, reverse: false) ?? key]
-        var seen = Set<String>()
-        return Segment(reading: key, candidates: values.filter { !$0.isEmpty && seen.insert($0).inserted })
+        let candidates = DictionaryEngine.shared.lookup(key, preferred: history.choice(key))
+        return Segment(reading: key, candidates: candidates)
     }
     func convertKana(_ kana: Kana) {
         guard !display.isEmpty else { return }

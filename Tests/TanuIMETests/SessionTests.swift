@@ -175,3 +175,44 @@ import Testing
     #expect(s.readingHeader.length == 0)
     #expect(s.markedText.string == "にほんご")
 }
+
+@MainActor @Test func exactReadingsBeforeCorrections() throws {
+    let history = History()
+    let session = Session(history: history)
+    for c in "kyappu" { session.insert(String(c)) }
+    session.cycle()
+    let candidates = try #require(session.current?.candidates)
+    #expect(candidates.first == "キャップ")
+    let gap = try #require(candidates.firstIndex(of: "ギャップ"))
+    let latinGap = try #require(candidates.firstIndex(of: "GAP"))
+    for item in ["キャップ", "CAP", "きゃっぷ"] {
+        let index = try #require(candidates.firstIndex(of: item))
+        #expect(index < min(gap, latinGap))
+    }
+    #expect(Set(candidates).count == candidates.count)
+
+    // Learning a correction should only promote it among other corrections.
+    session.cycle(latinGap)
+    #expect(session.finish() == "GAP")
+    session.insert("きゃっぷ", literal: true)
+    session.cycle()
+    let learned = try #require(session.current?.candidates)
+    #expect(learned.first == "キャップ")
+    #expect(learned.firstIndex(of: "GAP") == min(gap, latinGap))
+    session.cancel()
+    _ = session.finish()
+
+    session.insert("ぎゃっぷ", literal: true)
+    session.cycle()
+    #expect(session.display == "ギャップ")
+}
+
+@MainActor @Test func matchReadingAcrossWords() throws {
+    let session = Session(history: History())
+    session.insert("はしをわたる", literal: true)
+    session.cycle()
+    let values = try #require(session.current?.candidates)
+    let bridge = try #require(values.firstIndex(of: "橋を渡る"))
+    let corrected = try #require(values.firstIndex(of: "恥を渡る"))
+    #expect(bridge < corrected)
+}
