@@ -1,0 +1,53 @@
+# TanuIME
+
+macOS 14 以降、JIS キーボード向けのローマ字入力 IME。Swift 6.1 と InputMethodKit を使います。
+[自作 IME に切り替えた](https://voluntas.ghost.io/jisaku-ime/) を参考に、変換には
+[AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter) 0.11.2 と付属辞書を使用しています。
+初回の依存取得にはネット接続が必要です。変換は端末内で完結します。LLM 推論、候補一覧ウィンドウ、JIS かな直接入力は未実装です。
+
+## まずはターミナルで試す
+
+Xcode 16.3 相当の Swift 開発環境で、このディレクトリから実行します。
+
+```sh
+make app
+.build/TanuIME.app/Contents/MacOS/TanuIME --convert nihongo
+make test
+```
+
+## macOS に追加する
+
+1. `make install` でアドホック署名したアプリを `~/Library/Input Methods/TanuIME.app` にコピーします。
+2. ログアウトして再ログインします。
+3. システム設定 → キーボード → テキスト入力 → 編集 → ＋ で「日本語」から TanuIME を追加します。ひらがなと英数の両モードを有効にしてください。
+4. 入力メニューで TanuIME を選び、テキストエディットで「かな」→ `nihongo` → Space → Return を試します。
+
+外すときは入力ソースから削除し、ログアウトと再ログインのあと上記アプリをゴミ箱に移します。
+
+## 操作
+
+| キー | 操作 |
+|---|---|
+| かな / 英数 | 未確定文字を確定して日本語 / 英数に切り替え |
+| Space / ↓ / ↑ | 変換開始、次候補 / 前候補を入力欄に表示 |
+| Shift + Space | 半角空白を挿入。変換中は先に確定 |
+| ← / → | 入力中はカーソル移動、変換中は文節移動 |
+| Shift + ← / → | 変換中の文節を読み一文字ずつ縮小 / 拡張 |
+| Tab / Shift + Tab | 次 / 前の文節へ移動 |
+| Return / Esc | 確定 / 読みに戻す。読みの状態で Esc を押すと取り消し |
+| - / [ / ] / , / . / / | ー 「 」 、 。 ・ |
+| 円記号キー / ろキー | ¥ / バックスラッシュ。Shift 併用で縦棒 / アンダースコア |
+
+例として `nihongo` → Space → Shift + ← で「にほん」と「ご」に分け、Tab で「ご」に移動できます。
+
+## 履歴
+
+変換を確定したとき、読みごとの直近の選択を最大 512 件、プロセス内で共有します。読みと同じ候補、33 文字以上の読みは記録しません。
+再起動後も利用したい場合だけ次を実行して再ログインします。読みと変換結果がユーザー設定に平文で残ります。
+
+```sh
+defaults write local.inputmethod.TanuIME SaveHistory -bool true
+```
+
+保存を止めるには `defaults write local.inputmethod.TanuIME SaveHistory -bool false` を実行し、
+再ログイン後に `defaults delete local.inputmethod.TanuIME Choices` で保存済み履歴を削除します。
