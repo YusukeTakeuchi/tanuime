@@ -34,6 +34,8 @@ struct Configuration {
     private var hasProviders = false
     var pageSize = 9
     var history = true
+    var saveHistory = true
+    var historyLimit = History.defaultLimit
     var preview = true
     var symbols = [String: String]()
     var words = [String: [Choice]]()
@@ -60,6 +62,10 @@ struct Configuration {
                 guard let size = Int(key), (1...9).contains(size) else { throw ConfigError.invalid }
                 pageSize = size
             case "history": history = key == "true"
+            case "history_limit":
+                guard let limit = Int(key), limit > 0 else { throw ConfigError.invalid }
+                historyLimit = limit
+            case "save_history": saveHistory = key == "true"
             case "preview": preview = key == "true"
             case "romaji":
                 guard key.utf8.count <= 16, key.utf8.allSatisfy({ (97...122).contains($0) }) else {
@@ -125,13 +131,27 @@ struct Configuration {
 final class Settings {
     static let shared = Settings()
     nonisolated static let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/tanuime/init.lua")
-    private var loaded = Configuration()
+    let history: History
+    private var loaded = Configuration() {
+        didSet { history.configure(save: loaded.saveHistory, limit: loaded.historyLimit) }
+    }
     var disabled = false
-    var current: Configuration { disabled ? Configuration() : loaded }
+    var current: Configuration {
+        guard disabled else { return loaded }
+        // Temporarily disabling Lua must not re-enable learning or persistence.
+        var defaults = Configuration()
+        defaults.history = loaded.history
+        defaults.saveHistory = loaded.saveHistory
+        defaults.historyLimit = loaded.historyLimit
+        return defaults
+    }
     private(set) var failure: String?
     var failed: Bool { failure != nil }
 
-    init(url: URL = Settings.url) { reload(url: url) }
+    init(url: URL = Settings.url, store: UserDefaults = .standard) {
+        history = History(store: store)
+        reload(url: url)
+    }
 
     func reload(url: URL = Settings.url) {
         do {

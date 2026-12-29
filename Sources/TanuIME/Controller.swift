@@ -48,7 +48,7 @@ enum JIS {
 @objc(TanuInputController)
 @MainActor
 final class Controller: IMKInputController {
-    private let session = Session()
+    private let session = Session(history: Settings.shared.history)
     private var panel: CandidatePanel?
     private var previewTask: Task<Void, Never>?
     private var roman = false
@@ -77,6 +77,7 @@ final class Controller: IMKInputController {
         dismissCandidates()
         guard !session.display.isEmpty, let client = sender as? IMKTextInput else { return }
         let reading = session.reading
+        session.config = Settings.shared.current
         let text = session.finish()
         original = nil
         lastCommit = Reconversion(text: text, reading: reading)

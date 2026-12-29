@@ -1,10 +1,10 @@
 # Lua で TanuIME を設定する
 
-入力メニューの「設定ファイルを開く」で `~/.config/tanuime/init.lua` を作成・編集し、「設定を再読み込み」を選びます。失敗すると警告音が鳴り、前回の設定を維持します。「Lua を一時的に無効化」で標準設定に戻せます。
+入力メニューの「設定ファイルを開く」で `~/.config/tanuime/init.lua` を作成・編集し、「設定を再読み込み」を選びます。失敗すると警告音が鳴り、前回の設定を維持します。「Lua を一時的に無効化」で標準設定に戻せます。ただし、履歴の参照や保存が意図せず再開されないように、`history`、`save_history`、`history_limit` は維持されます。
 
 ```lua
 local ime = require("tanuime")
-ime.setup{history = true, page_size = 9, preview = true}
+ime.setup{history = true, save_history = true, history_limit = 512, page_size = 9, preview = true}
 ime.symbol(",", "，")
 ime.symbol(".", "．")
 ime.word("たぬいめ", "TanuIME")
@@ -14,10 +14,47 @@ ime.unmap("composing", "<C-k>")
 ```
 
 - `preview=false` で入力中の先頭候補のプレビューをオフにします。既定値は `true` です。オフの間はプレビュー用の候補生成とフィルターを呼び出しません。Space での変換は通常どおり使えます。
-- `history=false` はメモリ内の履歴も含めて参照と学習を停止します。保存済み履歴は消えません。`true` では[SaveHistory の設定](../README.md#候補の順序と履歴)に従います。`page_size` は 1〜9 です。
+- `history`、`save_history`、`history_limit` は「[変換履歴](#変換履歴)」を参照してください。
+- `page_size` は 1〜9 です。
 - `word` は同じ読みに複数登録でき、通常の辞書より優先します。`symbol` のキーは入力される文字です。
 - 状態は `idle`（未入力）、`composing`（読み）、`converting`（候補）、`kana`（かな変換）。個別指定を全状態の `*` より優先します。英数モードとかな・英数キーは対象外です。
 - キーは英字や記号、`<Space>`、`<Return>`、`<Esc>`、`<Backspace>`、`<Tab>`、`<Left>`、`<Right>`、`<Up>`、`<Down>`。修飾キーは Control、Option、Command、Shift の順に `<C-A-D-S-f>` のように書きます。OS が先に処理するキーには適用できません。
+
+## 変換履歴
+
+`history` で履歴の参照と学習を、`save_history` で保存を切り替えます。どちらも既定値は `true` です。「設定を再読み込み」で反映され、再起動は不要です。
+
+メモリ内だけで学習するには次のように設定します。
+
+```lua
+local ime = require("tanuime")
+ime.setup{history = true, save_history = false}
+```
+
+| 使い方 | `history` | `save_history` |
+|---|---|---|
+| 履歴を保存して次回も使う（既定） | `true` | `true` |
+| メモリ内だけで学習する | `true` | `false` |
+| 履歴の参照と学習を止める | `false` | どちらでも可 |
+
+`save_history = false` の間は保存済みの履歴を読み書きしません。一時的な履歴は TanuIME の終了時、または保存をオンに戻したときに破棄されます。保存を再開すると、以前の保存済み履歴が使われます。
+
+### 履歴の件数
+
+`history_limit` に、履歴に残す読みの件数を 1 以上の整数で指定します。既定値は 512 件です。保存する場合もメモリ内だけで学習する場合も同じ上限が適用されます。
+
+```lua
+local ime = require("tanuime")
+ime.setup{history_limit = 1024}
+```
+
+同じ読みで別の候補を確定すると、その読みの履歴が更新されます。上限を下げて設定を再読み込みすると、最後に学習した順に新しいものから上限までを残します。保存がオンの場合、次に学習したときに保存済みの履歴にも新しい上限が反映されます。
+
+### 旧設定からの移行と履歴の削除
+
+旧設定の `defaults write` で指定した `SaveHistory` は参照しません。以前に保存を止めていた場合は、Lua で `save_history = false` を指定してください。
+
+保存済みの履歴も削除するには、`save_history = false` にして設定を再読み込みした後、ターミナルで `defaults delete local.inputmethod.TanuIME Choices` を実行します。
 
 ## キーに割り当てる操作
 

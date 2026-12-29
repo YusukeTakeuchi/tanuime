@@ -107,21 +107,39 @@ final class DictionaryEngine {
 }
 
 final class History {
-    static let shared = History(store: .standard)
     private let store: UserDefaults?
-    private var entries: [[String]]
-    init(store: UserDefaults? = nil) {
-        store?.register(defaults: ["SaveHistory": true])
-        self.store = store?.bool(forKey: "SaveHistory") == true ? store : nil
-        entries = (self.store?.array(forKey: "Choices") as? [[String]] ?? []).filter { $0.count == 2 }
+    static let defaultLimit = 512
+    private var save = true
+    private var limit = History.defaultLimit
+    private lazy var entries = load()
+
+    init(store: UserDefaults? = nil) { self.store = store }
+
+    func configure(save: Bool, limit: Int) {
+        guard save != self.save || limit != self.limit else { return }
+        let changedStore = save != self.save
+        self.save = save
+        self.limit = limit
+        if changedStore { entries = load(); return }
+        trim()
+    }
+
+    private func trim() {
+        if entries.count > limit { entries.removeSubrange(limit...) }
+    }
+
+    private func load() -> [[String]] {
+        guard save else { return [] }
+        let saved = store?.array(forKey: "Choices") as? [[String]] ?? []
+        return Array(saved.lazy.filter { $0.count == 2 }.prefix(limit))
     }
     func choice(_ key: String) -> String? { entries.first { $0[0] == key }?.last }
     func learn(_ key: String, _ value: String) {
         guard key.count <= 32, key != value else { return }
         entries.removeAll { $0[0] == key }
         entries.insert([key, value], at: 0)
-        if entries.count > 512 { entries.removeLast() }
-        store?.set(entries, forKey: "Choices")
+        trim()
+        if save { store?.set(entries, forKey: "Choices") }
     }
 }
 
@@ -177,7 +195,7 @@ final class Session {
         return spelling.isEmpty ? nil : spelling
     }
     private(set) var active = 0
-    init(history: History = .shared) { self.history = history }
+    init(history: History) { self.history = history }
     var current: Segment? { parts.isEmpty ? nil : parts[active] }
     var reading: String {
         let text = input.convertTarget

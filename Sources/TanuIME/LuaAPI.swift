@@ -22,7 +22,8 @@ local function add(...)
 end
 function ime.setup(options)
   for k,v in pairs(options) do
-    assert(((k == "history" or k == "preview") and type(v) == "boolean") or
+    assert(((k == "history" or k == "save_history" or k == "preview") and type(v) == "boolean") or
+           (k == "history_limit" and numberType(v) == "integer" and v >= 1) or
            (k == "page_size" and numberType(v) == "integer" and v >= 1 and v <= 9))
     add(k, tostring(v))
   end

@@ -243,7 +243,7 @@ import Testing
     #expect(bridge < corrected)
 }
 
-@Test func historyPersistsByDefaultAndRespectsOptOut() throws {
+@MainActor @Test func historyPersistsByDefaultAndRespectsOptOut() throws {
     let suite = "TanuIMETests." + UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
@@ -251,15 +251,81 @@ import Testing
     History(store: defaults).learn("はし", "箸")
     #expect(History(store: defaults).choice("はし") == "箸")
 
-    defaults.set(false, forKey: "SaveHistory")
-    let temporary = History(store: defaults)
-    #expect(temporary.choice("はし") == nil)
-    temporary.learn("はし", "橋")
-    #expect(temporary.choice("はし") == "橋")
-    #expect(History(store: defaults).choice("はし") == nil)
-
-    defaults.set(true, forKey: "SaveHistory")
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+    defer { try? FileManager.default.removeItem(at: url) }
+    func write(_ value: String) throws {
+        try "require('tanuime').setup{save_history=\(value)}".write(to: url, atomically: true, encoding: .utf8)
+    }
+    try write("false")
+    let settings = Settings(url: url, store: defaults)
+    let history = settings.history
+    #expect(history.choice("はし") == nil)
+    history.learn("はし", "橋")
+    settings.reload(url: url)
+    #expect(history.choice("はし") == "橋")
     #expect(History(store: defaults).choice("はし") == "箸")
+
+    try write("1")
+    settings.reload(url: url)
+    #expect(settings.failed)
+    settings.disabled = true
+    #expect(!settings.current.saveHistory)
+    #expect(history.choice("はし") == "橋")
+    settings.disabled = false
+
+    try write("true")
+    settings.reload(url: url)
+    #expect(history.choice("はし") == "箸")
+    history.learn("かみ", "紙")
+    #expect(History(store: defaults).choice("かみ") == "紙")
+
+    try write("false")
+    settings.reload(url: url)
+    #expect(history.choice("かみ") == nil)
+}
+
+@MainActor @Test func historyLimitKeepsRecentReadingsAcrossReloads() throws {
+    let suite = "TanuIMETests." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+    defer {
+        defaults.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: url)
+    }
+    let settings = Settings(url: url, store: defaults)
+    #expect(settings.current.historyLimit == 512)
+    func reload(_ options: String) throws {
+        try "require('tanuime').setup{\(options)}".write(to: url, atomically: true, encoding: .utf8)
+        settings.reload(url: url)
+    }
+    let history = settings.history
+    history.learn("はし", "箸")
+    history.learn("かみ", "紙")
+    history.learn("あめ", "雨")
+    history.learn("はし", "橋")
+    try reload("history_limit=2")
+    #expect(history.choice("かみ") == nil)
+    #expect(history.choice("はし") == "橋")
+    #expect(history.choice("あめ") == "雨")
+    for invalid in ["0", "-1", "1.5", "'2'", "true"] {
+        try reload("history_limit=\(invalid)")
+        #expect(settings.failed)
+        #expect(settings.current.historyLimit == 2)
+    }
+    history.learn("かき", "柿")
+    #expect(defaults.array(forKey: "Choices") as? [[String]] == [["かき", "柿"], ["はし", "橋"]])
+    try reload("save_history=false, history_limit=1")
+    history.learn("あめ", "飴")
+    history.learn("かみ", "神")
+    #expect(history.choice("あめ") == nil)
+    #expect(history.choice("かみ") == "神")
+    try reload("history_limit=1")
+    #expect(history.choice("かき") == "柿")
+    #expect(history.choice("はし") == nil)
+    try reload("history_limit=1024")
+    history.learn("かみ", "紙")
+    #expect(history.choice("かき") == "柿")
+    #expect(settings.current.historyLimit == 1024)
 }
 
 @Test func shiftedLetters() {
