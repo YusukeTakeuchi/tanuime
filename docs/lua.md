@@ -18,7 +18,28 @@ ime.unmap("composing", "<C-k>")
 - `word` は同じ読みに複数登録でき、通常の辞書より優先します。`symbol` のキーは入力される文字です。
 - 状態は `idle`（未入力）、`composing`（読み）、`converting`（候補）、`kana`（かな変換）。個別指定を全状態の `*` より優先します。英数モードとかな・英数キーは対象外です。
 - キーは英字や記号、`<Space>`、`<Return>`、`<Esc>`、`<Backspace>`、`<Tab>`、`<Left>`、`<Right>`、`<Up>`、`<Down>`。修飾キーは Control、Option、Command、Shift の順に `<C-A-D-S-f>` のように書きます。OS が先に処理するキーには適用できません。
-- 操作名は `commit`、`cancel`、`backspace`、`convert`、`next_candidate`、`prev_candidate`、`next_segment`、`prev_segment`、`expand_segment`、`shrink_segment`、`cursor_left`、`cursor_right`、`hiragana`、`katakana`、`half_space`、`ignore`、`pass`。`ignore` は入力状態を変えずにキーを無視します。`unmap` は `pass` と同じく未確定入力を確定し、キーをアプリに渡します。
+
+## キーに割り当てる操作
+
+`ime.map(状態, キー, 操作名)` の第3引数に、次の操作名を文字列で指定します。たとえば `ime.map("converting", "<C-n>", "next_candidate")` と書くと、変換中に Control + N で次の候補を選べます。
+
+| 操作名 | 動作 |
+|---|---|
+| `commit` | 未確定入力をすべて確定します。読みの入力中はプレビューに表示された候補ではなく、読みを確定します。 |
+| `cancel` | 読みの入力中は入力全体を破棄します。変換中は読みに戻し、再変換中は元の文字列に戻します。 |
+| `backspace` | 読みの入力中はカーソルの左の1文字を削除します。変換中は文字を削除せず、読みに戻します。 |
+| `convert`、`next_candidate` | 読みの変換を開始します。候補を選んでいるときは、選択中の文節の次の候補に進みます。 |
+| `prev_candidate` | 選択中の文節の前の候補に戻ります。読みの入力中は変換を開始します。 |
+| `next_segment`、`prev_segment` | 変換中にそれぞれ次の文節、前の文節を選択します。末尾と先頭の間も移動できます。 |
+| `expand_segment` | 次の文節の読みを先頭から1文字取り込み、選択中の文節を伸ばします。 |
+| `shrink_segment` | 選択中の文節の読みを末尾から1文字分縮めます。残りが1文字のときは縮められません。 |
+| `cursor_left`、`cursor_right` | 読みの入力中にカーソルをそれぞれ左、右に1文字移動します。 |
+| `hiragana`、`katakana` | 読み全体をそれぞれひらがな、カタカナに変換します。変換中は選択中の文節だけが対象です。 |
+| `half_space` | 半角スペースを挿入します。読みの入力中は読みの中に挿入し、変換中は変換結果を確定してから挿入します。 |
+| `ignore` | 入力状態を変えず、キーをアプリにも渡しません。 |
+| `pass` | 未確定入力があれば確定し、キーをアプリに渡します。 |
+
+`ime.unmap(状態, キー)` は、そのキーに `"pass"` を割り当てるのと同じ動作です。たとえば `ime.unmap("composing", "<C-k>")` を設定すると、読みの入力中に Control + K を押したときに読みを確定し、Control + K をアプリに渡します。
 
 ## 辞書ファイルを読み込む
 
