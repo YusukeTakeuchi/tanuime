@@ -51,6 +51,9 @@ final class Controller: IMKInputController {
     private let session = Session()
     private var panel: CandidatePanel?
     private var roman = false
+    private var kanaPress = KanaPress()
+    private var lastCommit: Reconversion?
+    private var original: Reconversion?
     private let replacement = NSRange(location: NSNotFound, length: 0)
 
     override func setValue(_ value: Any!, forTag tag: Int, client sender: Any!) {
@@ -64,23 +67,51 @@ final class Controller: IMKInputController {
 
     override func deactivateServer(_ sender: Any!) {
         panel?.dismiss()
+        kanaPress = KanaPress()
         super.deactivateServer(sender)
+        lastCommit = nil
     }
 
     override func commitComposition(_ sender: Any!) {
         panel?.dismiss()
         guard !session.display.isEmpty, let client = sender as? IMKTextInput else { return }
-        client.insertText(session.finish(), replacementRange: replacement)
+        let reading = session.reading
+        let text = session.finish()
+        original = nil
+        lastCommit = Reconversion(text: text, reading: reading)
+        client.insertText(text, replacementRange: replacement)
     }
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
         guard let event, event.type == .keyDown, let client = sender as? IMKTextInput else { return false }
         let code = Int(event.keyCode)
         let shift = event.modifierFlags.contains(.shift)
+        let plainKana = code == kVK_JIS_Kana &&
+            event.modifierFlags.intersection([.command, .option, .shift, .control]).isEmpty
+        let doubleKana = kanaPress.register(kana: plainKana, repeatKey: event.isARepeat, time: event.timestamp)
+        if doubleKana, session.display.isEmpty {
+            if let (target, range) = Reconversion.target(selection: client.selectedRange(), last: lastCommit,
+                length: { client.length() }, substring: { range in
+                    var actual = NSRange(location: NSNotFound, length: 0)
+                    if let text = client.string(from: range, actualRange: &actual) {
+                        return actual == range ? text : nil
+                    }
+                    return client.attributedSubstring(from: range)?.string
+                }) {
+                session.config = Settings.shared.current
+                original = target
+                session.insert(target.reading, literal: true)
+                session.cycle()
+                return update(client, replacing: range)
+            }
+            return true
+        }
         if let mode = JIS.mode(code) {
             commitComposition(sender)
-            roman = mode == JIS.roman
-            client.selectMode(mode)
+            if roman != (mode == JIS.roman) {
+                roman = mode == JIS.roman
+                client.selectMode(mode)
+            }
             return true
         }
         guard !roman else { return false }
@@ -93,6 +124,7 @@ final class Controller: IMKInputController {
         switch binding {
         case .commit(let text):
             panel?.dismiss()
+            original = nil
             session.discard()
             client.insertText(text, replacementRange: replacement)
             return true
@@ -134,9 +166,22 @@ final class Controller: IMKInputController {
         case .callback: return false
         case .action(let action):
             guard state != "idle" else { return false }
+            if action == .cancel, let original {
+                panel?.dismiss()
+                session.discard()
+                lastCommit = original
+                self.original = nil
+                client.insertText(original.text, replacementRange: replacement)
+                return true
+            }
             session.apply(action)
         }
-        client.setMarkedText(session.markedText, selectionRange: session.selection, replacementRange: replacement)
+        if session.display.isEmpty { original = nil }
+        return update(client, replacing: replacement)
+    }
+
+    private func update(_ client: IMKTextInput, replacing range: NSRange) -> Bool {
+        client.setMarkedText(session.markedText, selectionRange: session.selection, replacementRange: range)
         guard let segment = session.current, segment.directKana == nil else {
             panel?.dismiss()
             return true
