@@ -10,6 +10,7 @@ final class CandidatePanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     private var choose: ((Int) -> Void)?
+    private let header = NSTextField(labelWithString: "")
     private let footer = NSTextField(labelWithString: "")
     private let rows = (0..<Session.Segment.pageSize).map { _ in CandidateButton() }
 
@@ -40,6 +41,8 @@ final class CandidatePanel: NSPanel {
             row.action = #selector(clicked(_:))
             body.addSubview(row)
         }
+        header.lineBreakMode = .byClipping
+        body.addSubview(header)
         footer.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         footer.textColor = .secondaryLabelColor
         footer.alignment = .right
@@ -61,7 +64,7 @@ final class CandidatePanel: NSPanel {
                       width: size.width, height: size.height)
     }
 
-    func show(_ segment: Session.Segment, at anchor: NSRect, clientLevel: Int,
+    func show(_ segment: Session.Segment, reading: NSAttributedString, at anchor: NSRect, clientLevel: Int,
               choose: @escaping (Int) -> Void) {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(anchor.origin) })
                 ?? NSScreen.main else { return }
@@ -72,9 +75,12 @@ final class CandidatePanel: NSPanel {
         let longest = segment.candidates[page].map {
             ($0 as NSString).size(withAttributes: [.font: font]).width
         }.max() ?? 0
-        let size = NSSize(width: min(420, max(170, ceil(longest) + 62)),
-                          height: CGFloat(page.count * 27 + 32))
+        header.attributedStringValue = reading
+        let headerHeight: CGFloat = 32
+        let size = NSSize(width: min(420, max(170, ceil(longest) + 62, ceil(reading.size().width) + 28)),
+                          height: CGFloat(page.count * 27 + 32) + headerHeight)
         setFrame(Self.frame(size: size, anchor: anchor, screen: screen.visibleFrame), display: false)
+        header.frame = NSRect(x: 9, y: size.height - 31, width: size.width - 18, height: 23)
         for row in rows {
             row.isHidden = row.tag >= page.count
             guard !row.isHidden else { continue }
@@ -89,7 +95,7 @@ final class CandidatePanel: NSPanel {
                 .font: font, .foregroundColor: selected ? NSColor.white : .labelColor
             ]))
             row.attributedTitle = title
-            row.frame = NSRect(x: 5, y: size.height - 5 - CGFloat(row.tag + 1) * 27,
+            row.frame = NSRect(x: 5, y: size.height - headerHeight - 5 - CGFloat(row.tag + 1) * 27,
                                width: size.width - 10, height: 27)
             row.layer?.backgroundColor = selected ? NSColor.systemBlue.cgColor : nil
         }

@@ -153,3 +153,25 @@ import Testing
     s.cancel()
     #expect(s.finish() == "にほんご")
 }
+
+@MainActor @Test func segmentHighlight() {
+    let s = Session(history: History())
+    s.insert("にほんご", literal: true)
+    s.cycle()
+    s.move(-1, resize: true)
+    #expect(s.readingHeader.string == " にほん   ご")
+    #expect(s.markedText.string == s.display)
+    let boundary = s.selection.length
+    #expect(s.markedText.attribute(.underlineStyle, at: 0, effectiveRange: nil) as? Int == NSUnderlineStyle.thick.rawValue)
+    #expect(s.markedText.attribute(.markedClauseSegment, at: boundary, effectiveRange: nil) as? Int == 1)
+    s.move(1)
+    #expect(s.readingHeader.string == "にほん   ご ")
+    #expect(s.markedText.attribute(.underlineStyle, at: 0, effectiveRange: nil) as? Int == NSUnderlineStyle.single.rawValue)
+    #expect(s.markedText.attribute(.underlineStyle, at: boundary, effectiveRange: nil) as? Int == NSUnderlineStyle.thick.rawValue)
+    s.move(-1)
+    s.move(1, resize: true)
+    #expect(s.readingHeader.string == " にほんご ")
+    s.cancel()
+    #expect(s.readingHeader.length == 0)
+    #expect(s.markedText.string == "にほんご")
+}

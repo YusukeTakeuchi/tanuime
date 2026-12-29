@@ -68,8 +68,8 @@ final class Session {
     }
     private var input = ComposingText()
     private let history: History
-    private var parts: [Segment] = []
-    private var active = 0
+    private(set) var parts: [Segment] = []
+    private(set) var active = 0
     init(history: History = .shared) { self.history = history }
     var current: Segment? { parts.isEmpty ? nil : parts[active] }
     var reading: String {

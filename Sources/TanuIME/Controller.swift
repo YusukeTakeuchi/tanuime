@@ -78,7 +78,7 @@ final class Controller: IMKInputController {
             guard !session.display.isEmpty else { return false }
             session.convertKana(kana)
             panel?.dismiss()
-            client.setMarkedText(session.display, selectionRange: session.selection, replacementRange: replacement)
+            client.setMarkedText(session.markedText, selectionRange: session.selection, replacementRange: replacement)
             return true
         }
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
@@ -122,7 +122,7 @@ final class Controller: IMKInputController {
                 return false
             }
         }
-        client.setMarkedText(session.display, selectionRange: session.selection, replacementRange: replacement)
+        client.setMarkedText(session.markedText, selectionRange: session.selection, replacementRange: replacement)
         guard let segment = session.current, segment.directKana == nil else {
             panel?.dismiss()
             return true
@@ -131,7 +131,7 @@ final class Controller: IMKInputController {
         _ = client.attributes(forCharacterIndex: session.selection.location, lineHeightRectangle: &anchor)
         if anchor == .zero { anchor.origin = NSEvent.mouseLocation }
         if panel == nil { panel = CandidatePanel() }
-        panel?.show(segment, at: anchor, clientLevel: Int(client.windowLevel())) { [weak self] offset in
+        panel?.show(segment, reading: session.readingHeader, at: anchor, clientLevel: Int(client.windowLevel())) { [weak self] offset in
             guard let self, self.session.selectRow(offset) else { return }
             self.commitComposition(self.client())
         }
