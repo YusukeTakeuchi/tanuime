@@ -30,6 +30,7 @@ enum JIS {
 @MainActor
 final class Controller: IMKInputController {
     private let session = Session()
+    private var panel: CandidatePanel?
     private var roman = false
     private let replacement = NSRange(location: NSNotFound, length: 0)
 
@@ -42,7 +43,13 @@ final class Controller: IMKInputController {
         }
     }
 
+    override func deactivateServer(_ sender: Any!) {
+        panel?.dismiss()
+        super.deactivateServer(sender)
+    }
+
     override func commitComposition(_ sender: Any!) {
+        panel?.dismiss()
         guard !session.display.isEmpty, let client = sender as? IMKTextInput else { return }
         client.insertText(session.finish(), replacementRange: replacement)
     }
@@ -63,6 +70,11 @@ final class Controller: IMKInputController {
             return false
         }
         let pending = !session.display.isEmpty
+        if session.current != nil, !shift, let chars = event.characters,
+           let number = Int(chars), (1...9).contains(number) {
+            if session.selectRow(number - 1) { commitComposition(sender) }
+            return true
+        }
         switch code {
         case kVK_Return, kVK_ANSI_KeypadEnter:
             commitComposition(sender)
@@ -95,6 +107,18 @@ final class Controller: IMKInputController {
             }
         }
         client.setMarkedText(session.display, selectionRange: session.selection, replacementRange: replacement)
+        guard let segment = session.current else {
+            panel?.dismiss()
+            return true
+        }
+        var anchor = NSRect.zero
+        _ = client.attributes(forCharacterIndex: session.selection.location, lineHeightRectangle: &anchor)
+        if anchor == .zero { anchor.origin = NSEvent.mouseLocation }
+        if panel == nil { panel = CandidatePanel() }
+        panel?.show(segment, at: anchor, clientLevel: Int(client.windowLevel())) { [weak self] offset in
+            guard let self, self.session.selectRow(offset) else { return }
+            self.commitComposition(self.client())
+        }
         return true
     }
 }

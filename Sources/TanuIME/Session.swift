@@ -55,6 +55,11 @@ final class Session {
     struct Segment {
         let reading: String
         let candidates: [String]
+        static let pageSize = 9
+        var page: Range<Int> {
+            let start = index - index % Self.pageSize
+            return start..<min(start + Self.pageSize, candidates.count)
+        }
         var index = 0
         var value: String { candidates[index] }
     }
@@ -107,6 +112,11 @@ final class Session {
         values += [key, key.applyingTransform(.hiraganaToKatakana, reverse: false) ?? key]
         var seen = Set<String>()
         return Segment(reading: key, candidates: values.filter { !$0.isEmpty && seen.insert($0).inserted })
+    }
+    func selectRow(_ offset: Int) -> Bool {
+        guard let page = current?.page, (0..<page.count).contains(offset) else { return false }
+        parts[active].index = page.lowerBound + offset
+        return true
     }
     func cycle(_ delta: Int = 1) {
         guard !display.isEmpty else { return }

@@ -1,3 +1,4 @@
+import AppKit
 import Testing
 @testable import TanuIME
 
@@ -61,4 +62,42 @@ import Testing
     #expect(s.finish() == "ほん。")
     for c in "hannou" { s.insert(String(c)) }
     #expect(s.finish() == "はんのう")
+}
+
+@MainActor @Test func candidatePages() throws {
+    let session = Session(history: History())
+    session.insert("にほんご", literal: true)
+    session.cycle()
+    let first = try #require(session.current)
+    try #require(first.candidates.count > 9)
+    #expect(first.page == 0..<9)
+    #expect(session.selectRow(8))
+    session.cycle()
+    #expect(session.current?.page.lowerBound == 9)
+    #expect(session.selectRow(0))
+    #expect(session.display == first.candidates[9])
+    session.cycle(-1)
+    #expect(session.current?.page == 0..<9)
+    #expect(session.selectRow(0))
+    session.cycle(-1)
+    let last = try #require(session.current)
+    #expect(last.page.upperBound == first.candidates.count)
+    #expect(!session.selectRow(last.page.count))
+    session.cycle()
+    #expect(session.current?.index == 0)
+    session.cancel()
+    #expect(!session.selectRow(0))
+}
+
+@MainActor @Test func popupPosition() {
+    let screen = NSRect(x: -1440, y: 50, width: 1440, height: 850)
+    let size = NSSize(width: 200, height: 275)
+    let bottom = NSRect(x: -10, y: 55, width: 1, height: 20)
+    let above = CandidatePanel.frame(size: size, anchor: bottom, screen: screen)
+    #expect(screen.contains(above))
+    #expect(above.minY > bottom.maxY)
+    let top = NSRect(x: -800, y: 800, width: 1, height: 20)
+    let below = CandidatePanel.frame(size: size, anchor: top, screen: screen)
+    #expect(below.minX == top.minX)
+    #expect(below.maxY < top.minY)
 }
