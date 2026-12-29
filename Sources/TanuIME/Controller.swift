@@ -82,16 +82,25 @@ final class Controller: IMKInputController {
         let config = Settings.shared.current
         session.config = config
         let state = session.state
-        let action = config.binding(state, Keymap.key(event)) ?? Keymap.standard(event, state: state)
+        let binding = config.binding(state, Keymap.key(event), context: session.context())
+            ?? Keymap.standard(event, state: state).map(Binding.action)
         let chars = event.characters ?? ""
-        switch action {
-        case .pass:
+        switch binding {
+        case .commit(let text):
+            panel?.dismiss()
+            session.discard()
+            client.insertText(text, replacementRange: replacement)
+            return true
+        case .insert(let text):
+            if session.current != nil { session.cancel() }
+            session.insert(text, literal: true)
+        case .action(.pass):
             commitComposition(sender)
             return false
-        case .commit:
+        case .action(.commit):
             commitComposition(sender)
             return state != "idle"
-        case .halfSpace:
+        case .action(.halfSpace):
             if session.current != nil { commitComposition(sender) }
             if session.display.isEmpty {
                 client.insertText(" ", replacementRange: replacement)
@@ -117,7 +126,8 @@ final class Controller: IMKInputController {
                 commitComposition(sender)
                 return false
             }
-        case let action?:
+        case .callback: return false
+        case .action(let action):
             guard state != "idle" else { return false }
             session.apply(action)
         }

@@ -2,23 +2,50 @@
 let luaAPI = #"""
 local script = ...
 local ime, rows = {}, {}
-local function add(...)
+local callbacks, providers = {}, {}
+local loading, notified = true, false
+local valid, numberType = utf8.len, math.type
+local function emit(...)
   assert(#rows < 4096)
   local row = {...}
   for i = 1, select("#", ...) do
     local v = row[i]
-    assert(type(v) == "string" and #v > 0 and #v <= 4096 and utf8.len(v))
+    assert(type(v) == "string" and #v > 0 and #v <= 4096 and valid(v))
   end
   rows[#rows+1] = row
+end
+local function add(...)
+  assert(loading)
+  emit(...)
 end
 function ime.setup(options)
   for k,v in pairs(options) do
     assert((k == "history" and type(v) == "boolean") or
-           (k == "page_size" and math.type(v) == "integer" and v >= 1 and v <= 9))
+           (k == "page_size" and numberType(v) == "integer" and v >= 1 and v <= 9))
     add(k, tostring(v))
   end
 end
-function ime.map(state,key,action) add("map",state,key,action) end
+function ime.map(state,key,action)
+  if type(action) == "function" then
+    assert(loading)
+    callbacks[#callbacks+1] = action
+    add("callback",state,key,tostring(#callbacks))
+  else
+    add("map",state,key,action)
+  end
+end
+function ime.candidates(fn)
+  assert(loading and type(fn) == "function" and #providers < 32)
+  providers[#providers+1] = fn
+  add("provider")
+end
+function ime.insert(text) return {kind="insert", text=text} end
+function ime.commit(text) return {kind="commit", text=text} end
+function ime.notify(message)
+  if not notified then emit("notify", message) end
+  notified = true
+end
+ime.date = date_string
 function ime.unmap(state,key) add("map",state,key,"pass") end
 function ime.symbol(key,text) add("symbol",key,text) end
 function ime.word(reading,text) add("word",reading,text) end
@@ -32,5 +59,32 @@ local env = {
 string.dump = nil
 bind(script, env)
 script()
-return rows
+loading = false
+
+local function dispatch(id, ctx)
+  rows, notified = {}, false
+  if id > 0 then
+    local result = callbacks[id](ctx)
+    if type(result) == "string" then
+      emit("action", result)
+    elseif result ~= nil then
+      assert(result.kind == "commit" or result.kind == "insert")
+      emit(result.kind, result.text)
+    end
+  else
+    for _,fn in ipairs(providers) do
+      local list = fn(ctx)
+      if list ~= nil then
+        assert(type(list) == "table" and #list <= 256)
+        for _,item in ipairs(list) do
+          if type(item) == "string" then item = {text=item} end
+          assert(type(item) == "table")
+          emit("candidate", item.text, tostring(item.learn == true), item.annotation or " ")
+        end
+      end
+    end
+  end
+  return rows
+end
+return rows, dispatch
 """#

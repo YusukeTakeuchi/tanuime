@@ -1,17 +1,25 @@
 import Foundation
 
+enum Binding: Equatable {
+    case action(Action), callback(Int), insert(String), commit(String)
+}
+
 struct Configuration {
+    private var runtime: LuaRuntime?
+    private var hasProviders = false
     var pageSize = 9
     var history = true
     var symbols = [String: String]()
     var words = [String: [String]]()
-    var bindings = [String: [String: Action]]()
+    var bindings = [String: [String: Binding]]()
 
     init() {}
 
     init(script: String) throws {
         let lua = try LuaRuntime(script)
+        runtime = lua
         for row in lua.rows {
+            if row[0] == "provider" { hasProviders = true; continue }
             let key = row[1]
             switch row[0] {
             case "page_size": pageSize = Int(key)!
@@ -20,17 +28,35 @@ struct Configuration {
                 guard key.count == 1 else { throw ConfigError.invalid }
                 symbols[key] = row[2]
             case "word": words[key, default: []].append(row[2])
-            case "map":
-                guard ["*", "idle", "composing", "converting", "kana"].contains(key),
-                      let action = Action(rawValue: row[3]) else { throw ConfigError.invalid }
-                bindings[key, default: [:]][row[2].lowercased()] = action
+            case "notify": Notice.show(key)
+            case "map", "callback":
+                guard ["*", "idle", "composing", "converting", "kana"].contains(key) else { throw ConfigError.invalid }
+                let binding: Binding
+                if row[0] == "callback", let id = Int(row[3]) {
+                    binding = .callback(id)
+                } else if let action = Action(rawValue: row[3]) {
+                    binding = .action(action)
+                } else { throw ConfigError.invalid }
+                bindings[key, default: [:]][row[2].lowercased()] = binding
             default: throw ConfigError.invalid
             }
         }
     }
 
-    func binding(_ state: String, _ key: String) -> Action? {
-        bindings[state]?[key] ?? bindings["*"]?[key]
+    func binding(_ state: String, _ key: String, context: @autoclosure () -> [String: Any] = [:]) -> Binding? {
+        let binding = bindings[state]?[key] ?? bindings["*"]?[key]
+        guard case .callback(let id) = binding else { return binding }
+        guard let row = runtime?.call(id, context: context())?.first else { return nil }
+        switch row[0] {
+        case "insert": return .insert(row[1])
+        case "commit": return .commit(row[1])
+        default: return Action(rawValue: row[1]).map(Binding.action)
+        }
+    }
+
+    func dynamic(_ context: @autoclosure () -> [String: Any]) -> [Choice] {
+        guard hasProviders, let rows = runtime?.call(0, context: context()) else { return [] }
+        return rows.map { Choice(text: $0[1], learn: $0[2] == "true", annotation: $0[3] == " " ? nil : $0[3]) }
     }
 }
 

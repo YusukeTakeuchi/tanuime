@@ -87,3 +87,25 @@ ime.unmap("composing", "<C-k>")
 - 操作名は `commit`、`cancel`、`backspace`、`convert`、`next_candidate`、`prev_candidate`、`next_segment`、`prev_segment`、`expand_segment`、`shrink_segment`、`cursor_left`、`cursor_right`、`hiragana`、`katakana`、`half_space`、`pass`。`unmap` は `pass` と同じく未確定入力を確定し、キーをアプリに渡します。
 
 Lua 5.4.8（[公式ソース](https://www.lua.org/ftp/lua-5.4.8.tar.gz)、[ライセンス](Scripts/Lua-LICENSE)）を静的に組み込みます。設定は UTF-8 で最大 256 KiB、Lua のメモリは 8 MiB です。外部ファイルや OS コマンド、debug、外部モジュールは利用できません。
+
+### 関数と動的候補
+
+```lua
+ime.map("idle", "<C-d>", function(ctx)
+  return ime.commit(ime.date("%Y-%m-%d"))
+end)
+ime.map("composing", "<C-e>", function(ctx)
+  return ime.insert("😊")
+end)
+ime.candidates(function(ctx)
+  if ctx.reading == "いま" then
+    return {ime.date("%H:%M"), {text=ime.date("%H:%M:%S"), learn=false}}
+  end
+end)
+```
+
+キー関数は操作名、`ime.insert(text)`（読みへ挿入）、`ime.commit(text)`（入力全体を置換して確定）のいずれかを返します。`nil` やエラー時は標準操作に戻ります。`ime.date` はローカル時刻を strftime 形式で返します。`ime.notify(message)` は短い通知を画面に表示します。
+
+`ctx` は state、reading（対象の読み）、full_reading、text、segments（reading と text の配列）、segment_count、segment_index、candidate_count、candidate_index を含みます。番号は 1 始まりで、対象がなければ nil です。候補生成は文節ごとに行い、動的候補をユーザー辞書より先に表示します。動的候補は `learn=true` の場合だけ学習します。
+
+コールバックには入力内容が渡るため、信頼できる設定だけを使用してください。Lua 命令 1,000 件ごとに実行量と経過時間を確認します（設定時 200 万命令・50 ms、呼び出し時 25 万命令・10 ms）。ネイティブ関数の実行中はチェックされません。

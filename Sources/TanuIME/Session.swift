@@ -70,21 +70,28 @@ final class History {
     }
 }
 
+struct Choice {
+    let text: String
+    var learn = true
+    var annotation: String?
+}
+
 @MainActor
 final class Session {
     enum Kana { case hiragana, katakana }
 
     struct Segment {
         let reading: String
-        let candidates: [String]
+        let choices: [Choice]
+        var candidates: [String] { choices.map(\.text) }
         let pageSize: Int
         var page: Range<Int> {
             let start = index - index % pageSize
-            return start..<min(start + pageSize, candidates.count)
+            return start..<min(start + pageSize, choices.count)
         }
         var index = 0
         var directKana: String?
-        var value: String { directKana ?? candidates[index] }
+        var value: String { directKana ?? choices[index].text }
     }
     var config = Configuration()
     var state: String {
@@ -126,13 +133,35 @@ final class Session {
         if parts.isEmpty { input.deleteBackwardFromCursorPosition(count: 1) }
         else { cancel() }
     }
+    func discard() {
+        input.stopComposition()
+        parts = []
+        active = 0
+    }
+
+    func context(reading key: String? = nil) -> [String: Any] {
+        var ctx: [String: Any] = [
+            "state": state, "reading": key ?? current?.reading ?? reading,
+            "full_reading": reading, "text": display,
+            "segments": parts.map { ["reading": $0.reading, "text": $0.value] },
+            "segment_count": parts.count, "candidate_count": current?.choices.count ?? 0
+        ]
+        if let current {
+            ctx["segment_index"] = active + 1
+            if current.directKana == nil { ctx["candidate_index"] = current.index + 1 }
+        }
+        return ctx
+    }
+
     private func segment(_ key: String) -> Segment {
         let preferred = config.history ? history.choice(key) : nil
         var words = config.words[key] ?? []
         if let preferred, words.contains(preferred) { words.insert(preferred, at: 0) }
         let matches = DictionaryEngine.shared.lookup(key, preferred: preferred)
         var seen = Set<String>()
-        return Segment(reading: key, candidates: (words + matches).filter { seen.insert($0).inserted },
+        let dynamic = config.dynamic(context(reading: key))
+        let choices = dynamic + (words + matches).map { Choice(text: $0) }
+        return Segment(reading: key, choices: choices.filter { seen.insert($0.text).inserted },
                        pageSize: config.pageSize)
     }
     func convertKana(_ kana: Kana) {
@@ -141,7 +170,7 @@ final class Session {
         let key = current?.reading ?? reading
         let value = key.applyingTransform(.hiraganaToKatakana, reverse: kana == .hiragana) ?? key
         if parts.isEmpty {
-            parts = [Segment(reading: key, candidates: [], pageSize: config.pageSize, directKana: value)]
+            parts = [Segment(reading: key, choices: [], pageSize: config.pageSize, directKana: value)]
         } else {
             parts[active].directKana = value
         }
@@ -161,7 +190,7 @@ final class Session {
             parts[active] = segment(current.reading)
             return
         }
-        let n = current.candidates.count
+        let n = current.choices.count
         parts[active].index = (current.index + n + delta) % n
     }
     func move(_ delta: Int, resize: Bool = false) {
@@ -184,10 +213,10 @@ final class Session {
     }
     func finish() -> String {
         let result = parts.isEmpty ? reading : display
-        for part in parts where config.history && part.directKana == nil { history.learn(part.reading, part.value) }
-        input.stopComposition()
-        parts = []
-        active = 0
+        for part in parts where config.history && part.directKana == nil && part.choices[part.index].learn {
+            history.learn(part.reading, part.value)
+        }
+        discard()
         return result
     }
 }

@@ -1,5 +1,5 @@
 import CLua
-import Foundation
+import AppKit
 
 enum ConfigError: Error { case invalid }
 
@@ -17,6 +17,19 @@ final class LuaRuntime {
 
     deinit { runtime_free(vm) }
 
+    func call(_ id: Int, context: [String: Any]) -> [[String]]? {
+        let snapshot = context as NSDictionary
+        let status = withExtendedLifetime(snapshot) {
+            runtime_call(vm, Int32(id), Unmanaged.passUnretained(snapshot).toOpaque())
+        }
+        guard status == 0 else { return nil }
+        return rows.filter { row in
+            guard row[0] == "notify" else { return true }
+            Notice.show(row[1])
+            return false
+        }
+    }
+
     var rows: [[String]] {
         (0..<runtime_count(vm)).map { index in
             var row = [String]()
@@ -25,6 +38,31 @@ final class LuaRuntime {
                 row.append(String(decoding: UnsafeRawBufferPointer(start: p, count: length), as: UTF8.self))
             }
             return row
+        }
+    }
+}
+
+@MainActor
+enum Notice {
+    private static var panel: NSPanel?
+
+    nonisolated static func show(_ message: String) {
+        Task { @MainActor in
+            guard panel == nil, let screen = NSScreen.main else { return }
+            let area = screen.visibleFrame
+            let window = NSPanel(contentRect: NSRect(x: area.maxX - 340, y: area.maxY - 68,
+                                                      width: 320, height: 48),
+                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            let label = NSTextField(labelWithString: message)
+            label.frame = NSRect(x: 12, y: 13, width: 296, height: 22)
+            window.contentView?.addSubview(label)
+            window.level = .floating
+            window.ignoresMouseEvents = true
+            panel = window
+            window.orderFrontRegardless()
+            try? await Task.sleep(for: .seconds(2))
+            window.orderOut(nil)
+            panel = nil
         }
     }
 }

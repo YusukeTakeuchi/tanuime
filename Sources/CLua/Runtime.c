@@ -2,6 +2,7 @@
 #include "lua/lauxlib.h"
 #include "lua/lualib.h"
 #include <stdlib.h>
+#include <CoreFoundation/CoreFoundation.h>
 #include <time.h>
 
 struct Runtime {
@@ -54,6 +55,20 @@ static int bind_env(lua_State *L) {
     return 0;
 }
 
+static int date_string(lua_State *L) {
+    size_t len;
+    const char *format = luaL_checklstring(L, 1, &len);
+    if (len > 128) return luaL_error(L, "date format too long");
+    char buffer[1024];
+    time_t now = time(NULL);
+    struct tm local;
+    localtime_r(&now, &local);
+    size_t size = strftime(buffer, sizeof(buffer), format, &local);
+    if (!size) return luaL_error(L, "invalid date");
+    lua_pushlstring(L, buffer, size);
+    return 1;
+}
+
 static int initialize(lua_State *L) {
     luaL_requiref(L, "_G", luaopen_base, 1);
     luaL_requiref(L, "string", luaopen_string, 1);
@@ -63,10 +78,13 @@ static int initialize(lua_State *L) {
     lua_settop(L, 3);
     lua_pushcfunction(L, bind_env);
     lua_setglobal(L, "bind");
+    lua_pushcfunction(L, date_string);
+    lua_setglobal(L, "date_string");
     if (luaL_loadstring(L, lua_touserdata(L, 1)) ||
         luaL_loadbufferx(L, lua_touserdata(L, 2), lua_tointeger(L, 3), "@init.lua", "t"))
         return lua_error(L);
-    lua_call(L, 1, 1);
+    lua_call(L, 1, 2);
+    lua_setfield(L, LUA_REGISTRYINDEX, "dispatch");
     return 1;
 }
 
@@ -93,4 +111,61 @@ const char *runtime_field(Runtime *vm, int row, int column, size_t *size) {
     const char *value = lua_type(L, -1) == LUA_TSTRING ? lua_tolstring(L, -1, size) : NULL;
     lua_pop(L, 2);
     return value;
+}
+
+// Input is a Swift-owned snapshot of strings, integers, booleans, lists
+// and string-keyed dictionaries, with bounded nesting.
+static void push_value(lua_State *L, CFTypeRef value) {
+    CFTypeID type = CFGetTypeID(value);
+    if (type == CFStringGetTypeID()) {
+        CFIndex length = CFStringGetLength(value), size;
+        char buffer[16384];
+        if (CFStringGetBytes(value, CFRangeMake(0, length), kCFStringEncodingUTF8,
+                             0, false, (UInt8 *)buffer, sizeof(buffer), &size) != length)
+            luaL_error(L, "context too long");
+        lua_pushlstring(L, buffer, size);
+    } else if (type == CFArrayGetTypeID()) {
+        CFIndex n = CFArrayGetCount(value);
+        lua_createtable(L, (int)n, 0);
+        for (CFIndex i = 0; i < n; ++i) {
+            push_value(L, CFArrayGetValueAtIndex(value, i));
+            lua_rawseti(L, -2, i + 1);
+        }
+    } else if (type == CFDictionaryGetTypeID()) {
+        CFIndex n = CFDictionaryGetCount(value);
+        const void *keys[32], *values[32];
+        if (n > 32) luaL_error(L, "too many fields");
+        CFDictionaryGetKeysAndValues(value, keys, values);
+        lua_createtable(L, 0, (int)n);
+        for (CFIndex i = 0; i < n; ++i) {
+            push_value(L, keys[i]);
+            push_value(L, values[i]);
+            lua_rawset(L, -3);
+        }
+    } else if (type == CFBooleanGetTypeID()) {
+        lua_pushboolean(L, CFBooleanGetValue(value));
+    } else if (type == CFNumberGetTypeID()) {
+        int64_t number;
+        CFNumberGetValue(value, kCFNumberSInt64Type, &number);
+        lua_pushinteger(L, number);
+    } else luaL_error(L, "invalid snapshot");
+}
+
+static int dispatch(lua_State *L) {
+    lua_getfield(L, LUA_REGISTRYINDEX, "dispatch");
+    lua_pushvalue(L, 1);
+    push_value(L, lua_touserdata(L, 2));
+    lua_call(L, 2, 1);
+    return 1;
+}
+
+int runtime_call(Runtime *vm, int id, const void *context) {
+    lua_State *L = vm->L;
+    lua_settop(L, 0);
+    vm->ticks = 250;
+    vm->deadline = clock_gettime_nsec_np(CLOCK_MONOTONIC) + 10000000;
+    lua_pushcfunction(L, dispatch);
+    lua_pushinteger(L, id);
+    lua_pushlightuserdata(L, (void *)context);
+    return lua_pcall(L, 2, 1, 0);
 }

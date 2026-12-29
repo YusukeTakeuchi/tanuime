@@ -14,9 +14,9 @@ import Testing
     for _,word in ipairs({"Tanu", "狸", "狸"}) do ime.word("たぬ", word) end
     """)
     #expect(s.config.symbols[","] == "，")
-    #expect(s.config.binding(s.state, "<c-f>") == .pass)
+    #expect(s.config.binding(s.state, "<c-f>") == .action(.pass))
     s.insert("たぬ", literal: true)
-    #expect(s.config.binding(s.state, "<c-f>") == .cursorRight)
+    #expect(s.config.binding(s.state, "<c-f>") == .action(.cursorRight))
     s.apply(.convert)
     #expect(s.current?.page == 0..<2)
     #expect(s.display == "Tanu")
@@ -42,4 +42,40 @@ import Testing
     }
     settings.disabled = true
     #expect(settings.current.pageSize == 9)
+}
+
+@MainActor @Test func callbacks() throws {
+    let history = History()
+    let s = Session(history: history)
+    s.config = try Configuration(script: """
+    local ime = require('tanuime')
+    ime.map('*','a', function(c) if c.state == 'idle' then return ime.commit('例') end end)
+    ime.map('*','b', function(c) return ime.insert(c.text .. '！') end)
+    ime.map('*','c', function(c) if c.segments[1].text == '時刻' and c.candidate_index == 1
+      and c.segment_index == 1 then return 'commit' end end)
+    ime.map('*','d', function() while true do end end)
+    ime.map('*','e', function() error('failed') end)
+    ime.candidates(function(c)
+      if c.reading == 'いま' then
+        return {'時刻', {text=ime.date('%Y-%m-%d'), annotation='現在', learn=true}}
+      end
+    end)
+    """)
+    func key(_ k: String) -> Binding? { s.config.binding(s.state, k, context: s.context()) }
+    #expect(key("d") == nil)
+    #expect(key("e") == nil)
+    #expect(key("a") == .commit("例"))
+    s.insert("いま", literal: true)
+    #expect(key("a") == nil)
+    #expect(key("b") == .insert("いま！"))
+    s.cycle()
+    #expect(key("c") == .action(.commit))
+    #expect(s.finish() == "時刻")
+    #expect(history.choice("いま") == nil)
+    s.insert("いま", literal: true)
+    s.cycle()
+    #expect(s.selectRow(1))
+    let date = s.finish()
+    #expect(date.count == 10)
+    #expect(history.choice("いま") == date)
 }
