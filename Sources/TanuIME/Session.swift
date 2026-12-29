@@ -21,23 +21,36 @@ final class DictionaryEngine {
     func lookup(_ reading: String, preferred: String?, contextual: String? = nil) -> (choices: [Choice], best: Candidate?) {
         var text = ComposingText()
         text.insertAtCursorPosition(reading, inputStyle: .direct)
-        defer { converter.stopComposition() }
-        // Dictionary rubies are in katakana, including those for kanji and Latin outputs.
+        func fullMatches(typoCorrection: Bool) -> [Candidate] {
+            var request = options
+            request.needTypoCorrection = typoCorrection
+            defer { converter.stopComposition() }
+            return converter.requestCandidates(text, options: request).mainResults.filter { candidate in
+                // A prefix candidate would silently discard the rest of the active segment.
+                var remainder = text
+                remainder.prefixComplete(composingCount: candidate.composingCount)
+                return remainder.isEmpty
+            }
+        }
+
         let katakana = reading.applyingTransform(.hiraganaToKatakana, reverse: false) ?? reading
         var best: Candidate?
         var exact = [Choice]()
         var corrected = [Choice]()
-        for candidate in converter.requestCandidates(text, options: options).mainResults {
-            // A prefix candidate would silently discard the rest of the active segment.
-            var remainder = text
-            remainder.prefixComplete(composingCount: candidate.composingCount)
-            guard remainder.isEmpty else { continue }
-            if candidate.data.map(\.ruby).joined() == katakana {
-                if best == nil { best = candidate }
-                exact.append(Choice(text: candidate.text, source: "dictionary"))
-            } else {
-                corrected.append(Choice(text: candidate.text, source: "correction"))
-            }
+        // azooKey deduplicates by surface form. A correction (ガキ → 書き)
+        // can hide the exact entry (カキ → 書き), so rank exact matches separately.
+        let mixed = fullMatches(typoCorrection: true)
+        func matchesReading(_ candidate: Candidate) -> Bool {
+            candidate.data.map(\.ruby).joined() == katakana
+        }
+        let ranked = mixed.allSatisfy { matchesReading($0) } ? mixed : fullMatches(typoCorrection: false) + mixed
+        var seen = Set<String>()
+        for candidate in ranked where matchesReading(candidate) && seen.insert(candidate.text).inserted {
+            if best == nil { best = candidate }
+            exact.append(Choice(text: candidate.text, source: "dictionary"))
+        }
+        for candidate in mixed where !seen.contains(candidate.text) {
+            corrected.append(Choice(text: candidate.text, source: "correction"))
         }
         if let contextual {
             exact.removeAll { $0.text == contextual }

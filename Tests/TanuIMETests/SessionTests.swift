@@ -202,6 +202,23 @@ import Testing
     #expect(s.markedText.string == "にほんご")
 }
 
+@MainActor @Test func exactReadingHiddenByCorrection() throws {
+    let history = History()
+    let session = Session(history: history)
+    for c in "kaki" { session.insert(String(c)) }
+    session.cycle()
+    let choices = try #require(session.current?.choices)
+    let index = try #require(choices.firstIndex { $0.text == "書き" })
+    #expect(choices[index].source == "dictionary")
+    session.cycle(index)
+    #expect(session.finish() == "書き")
+
+    session.insert("かき", literal: true)
+    session.cycle()
+    #expect(session.display == "書き")
+    #expect(session.current?.candidates.filter { $0 == "書き" }.count == 1)
+}
+
 @MainActor @Test func exactReadingsBeforeCorrections() throws {
     let history = History()
     let session = Session(history: history)
