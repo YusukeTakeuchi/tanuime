@@ -51,14 +51,14 @@ final class DictionaryEngine {
     }
 }
 
-// Keep recent choices in process memory unless persistence was explicitly enabled.
 final class History {
-    static let shared = History(store: UserDefaults.standard.bool(forKey: "SaveHistory") ? .standard : nil)
+    static let shared = History(store: .standard)
     private let store: UserDefaults?
     private var entries: [[String]]
     init(store: UserDefaults? = nil) {
-        self.store = store
-        entries = (store?.array(forKey: "Choices") as? [[String]] ?? []).filter { $0.count == 2 }
+        store?.register(defaults: ["SaveHistory": true])
+        self.store = store?.bool(forKey: "SaveHistory") == true ? store : nil
+        entries = (self.store?.array(forKey: "Choices") as? [[String]] ?? []).filter { $0.count == 2 }
     }
     func choice(_ key: String) -> String? { entries.first { $0[0] == key }?.last }
     func learn(_ key: String, _ value: String) {

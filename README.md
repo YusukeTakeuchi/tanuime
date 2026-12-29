@@ -52,12 +52,14 @@ make test
 
 入力と読みが一致する候補を先に、タイプミス補正による候補を後に表示します。たとえば「きゃっぷ」では「キャップ」「CAP」が「ギャップ」「GAP」より先に並びます。直近の選択は同じグループ内で優先します。
 
-変換を確定したとき、読みごとの直近の選択を最大 512 件、プロセス内で共有します。読みと同じ候補、33 文字以上の読みは記録しません。
-再起動後も利用したい場合だけ次を実行して再ログインします。読みと変換結果がユーザー設定に平文で残ります。
+変換履歴はデフォルトで保存され、TanuIME や Mac を再起動しても引き継がれます。変換を確定すると、読みごとの直近の選択を最大 512 件、macOS のユーザー設定に平文で保存します。読みと同じ候補、33 文字以上の読み、Ctrl + K / J によるかな変換は記録しません。
+
+保存を止めるには以下を実行し、TanuIME を再起動します。
 
 ```sh
-defaults write local.inputmethod.TanuIME SaveHistory -bool true
+defaults write local.inputmethod.TanuIME SaveHistory -bool false
 ```
 
-保存を止めるには `defaults write local.inputmethod.TanuIME SaveHistory -bool false` を実行し、
-再ログイン後に `defaults delete local.inputmethod.TanuIME Choices` で保存済み履歴を削除します。
+オフにすると、再起動までの間だけメモリ内で学習し、保存済みの履歴は読み書きしません。保存済みの履歴も削除するには、オフにして再起動した後に `defaults delete local.inputmethod.TanuIME Choices` を実行します。
+
+保存を再開するには `defaults write local.inputmethod.TanuIME SaveHistory -bool true` を実行し、TanuIME を再起動します。

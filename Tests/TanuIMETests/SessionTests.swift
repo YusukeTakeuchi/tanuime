@@ -216,3 +216,22 @@ import Testing
     let corrected = try #require(values.firstIndex(of: "恥を渡る"))
     #expect(bridge < corrected)
 }
+
+@Test func historyPersistsByDefaultAndRespectsOptOut() throws {
+    let suite = "TanuIMETests." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    History(store: defaults).learn("はし", "箸")
+    #expect(History(store: defaults).choice("はし") == "箸")
+
+    defaults.set(false, forKey: "SaveHistory")
+    let temporary = History(store: defaults)
+    #expect(temporary.choice("はし") == nil)
+    temporary.learn("はし", "橋")
+    #expect(temporary.choice("はし") == "橋")
+    #expect(History(store: defaults).choice("はし") == nil)
+
+    defaults.set(true, forKey: "SaveHistory")
+    #expect(History(store: defaults).choice("はし") == "箸")
+}
