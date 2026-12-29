@@ -56,12 +56,39 @@ final class CandidatePanel: NSPanel {
         orderOut(nil)
     }
 
-    static func frame(size: NSSize, anchor: NSRect, screen: NSRect) -> NSRect {
+    static func frame(size: NSSize, anchor: NSRect, screen: NSRect, preferAbove: Bool = false) -> NSRect {
         let below = anchor.minY - 4 - size.height
-        let y = below >= screen.minY ? below : anchor.maxY + 4
+        let above = anchor.maxY + 4
+        let fitsAbove = above + size.height <= screen.maxY
+        let y = (preferAbove && fitsAbove) || below < screen.minY ? above : below
         return NSRect(x: max(screen.minX, min(anchor.minX, screen.maxX - size.width)),
                       y: max(screen.minY, min(y, screen.maxY - size.height)),
                       width: size.width, height: size.height)
+    }
+
+    static func configurePreview(_ label: NSTextField, text: String) -> NSSize {
+        label.lineBreakMode = .byTruncatingTail
+        label.attributedStringValue = NSAttributedString(string: text, attributes: [
+            .font: NSFont.systemFont(ofSize: 15), .foregroundColor: NSColor.labelColor
+        ])
+        // NSTextField needs space for its internal insets as well as the glyphs.
+        return NSSize(width: min(420, ceil(label.fittingSize.width) + 20), height: 30)
+    }
+
+    func showPreview(_ text: String, at anchor: NSRect, clientLevel: Int) {
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(anchor.origin) }) else {
+            dismiss()
+            return
+        }
+        choose = nil
+        ignoresMouseEvents = true
+        level = .init(rawValue: max(NSWindow.Level.popUpMenu.rawValue, clientLevel + 1))
+        for row in rows { row.isHidden = true }
+        footer.isHidden = true
+        let size = Self.configurePreview(header, text: text)
+        setFrame(Self.frame(size: size, anchor: anchor, screen: screen.visibleFrame, preferAbove: true), display: false)
+        header.frame = NSRect(x: 10, y: 5, width: size.width - 20, height: 20)
+        if !isVisible { orderFrontRegardless() }
     }
 
     func show(_ segment: Session.Segment, reading: NSAttributedString, at anchor: NSRect, clientLevel: Int,
@@ -69,6 +96,9 @@ final class CandidatePanel: NSPanel {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(anchor.origin) })
                 ?? NSScreen.main else { return }
         self.choose = choose
+        ignoresMouseEvents = false
+        header.lineBreakMode = .byClipping
+        footer.isHidden = false
         level = .init(rawValue: max(NSWindow.Level.popUpMenu.rawValue, clientLevel + 1))
         let page = segment.page
         let font = NSFont.systemFont(ofSize: 15)

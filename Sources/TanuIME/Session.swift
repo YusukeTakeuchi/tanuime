@@ -259,6 +259,12 @@ final class Session {
         parts[active].index = page.lowerBound + offset
         return true
     }
+    // Keep preview candidates out of parts so finish() commits only the reading.
+    func preview() -> String? {
+        guard state == "composing" else { return nil }
+        return segments(reading, split: true).map(\.value).joined()
+    }
+
     func cycle(_ delta: Int = 1) {
         guard !display.isEmpty else { return }
         guard let current else {

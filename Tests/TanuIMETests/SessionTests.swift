@@ -323,3 +323,57 @@ import Testing
         #expect(session.finish() == wide)
     }
 }
+
+@MainActor @Test func previewKeepsReading() {
+    let history = History()
+    let session = Session(history: history)
+    #expect(session.preview() == nil)
+    for c in "nihongo" { session.insert(String(c)) }
+    #expect(session.preview() == "日本語")
+    #expect(session.state == "composing")
+    #expect(session.markedText.string == "にほんご")
+    #expect(session.parts.isEmpty)
+    #expect(session.finish() == "にほんご")
+    #expect(history.choice("にほんご") == nil)
+    #expect(session.preview() == nil)
+}
+
+@MainActor @Test func previewTracksEditsAndConversion() {
+    let session = Session(history: History())
+    session.config.words["はし"] = [Choice(text: "箸", source: "user")]
+    session.insert("はしを", literal: true)
+    session.delete()
+    #expect(session.preview() == "箸")
+    session.insert("をわたる", literal: true)
+    let preview = session.preview()
+    session.cycle()
+    #expect(session.parts.count > 1)
+    #expect(session.display == preview)
+    #expect(session.preview() == nil)
+    session.cancel()
+    #expect(session.preview() == preview)
+    session.convertKana(.katakana)
+    #expect(session.preview() == nil)
+}
+
+@MainActor @Test func previewPosition() {
+    let screen = NSRect(x: 0, y: 0, width: 800, height: 600)
+    let size = NSSize(width: 110, height: 30)
+    for y in [300, 575] {
+        let anchor = NSRect(x: 780, y: y, width: 1, height: 20)
+        let frame = CandidatePanel.frame(size: size, anchor: anchor, screen: screen, preferAbove: true)
+        #expect(screen.contains(frame))
+        #expect(y == 300 ? frame.minY > anchor.maxY : frame.maxY < anchor.minY)
+    }
+}
+
+@MainActor @Test func previewFitsLastCharacter() {
+    let label = NSTextField(labelWithString: "")
+    for text in ["日", "日本", "日本語", "変換候補"] {
+        let size = CandidatePanel.configurePreview(label, text: text)
+        label.frame = NSRect(x: 10, y: 5, width: size.width - 20, height: 20)
+        let available = label.frame.width
+        label.sizeToFit()
+        #expect(available >= label.frame.width)
+    }
+}

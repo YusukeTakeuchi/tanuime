@@ -50,6 +50,7 @@ enum JIS {
 final class Controller: IMKInputController {
     private let session = Session()
     private var panel: CandidatePanel?
+    private var previewTask: Task<Void, Never>?
     private var roman = false
     private var kanaPress = KanaPress()
     private var lastCommit: Reconversion?
@@ -66,14 +67,14 @@ final class Controller: IMKInputController {
     }
 
     override func deactivateServer(_ sender: Any!) {
-        panel?.dismiss()
+        dismissCandidates()
         kanaPress = KanaPress()
         super.deactivateServer(sender)
         lastCommit = nil
     }
 
     override func commitComposition(_ sender: Any!) {
-        panel?.dismiss()
+        dismissCandidates()
         guard !session.display.isEmpty, let client = sender as? IMKTextInput else { return }
         let reading = session.reading
         let text = session.finish()
@@ -123,7 +124,7 @@ final class Controller: IMKInputController {
         let chars = event.characters ?? ""
         switch binding {
         case .commit(let text):
-            panel?.dismiss()
+            dismissCandidates()
             original = nil
             session.discard()
             client.insertText(text, replacementRange: replacement)
@@ -167,7 +168,7 @@ final class Controller: IMKInputController {
         case .action(let action):
             guard state != "idle" else { return false }
             if action == .cancel, let original {
-                panel?.dismiss()
+                dismissCandidates()
                 session.discard()
                 lastCommit = original
                 self.original = nil
@@ -180,10 +181,34 @@ final class Controller: IMKInputController {
         return update(client, replacing: replacement)
     }
 
+    private func dismissCandidates() {
+        previewTask?.cancel()
+        previewTask = nil
+        panel?.dismiss()
+    }
+
     private func update(_ client: IMKTextInput, replacing range: NSRange) -> Bool {
         client.setMarkedText(session.markedText, selectionRange: session.selection, replacementRange: range)
+        previewTask?.cancel()
+        if session.state == "composing" {
+            if panel?.ignoresMouseEvents == false { panel?.dismiss() }
+            // Coalesce rapid keystrokes before running dictionary and Lua lookups.
+            previewTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled, let self, let text = self.session.preview() else { return }
+                var anchor = NSRect.zero
+                _ = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &anchor)
+                guard anchor != .zero else {
+                    self.panel?.dismiss()
+                    return
+                }
+                if self.panel == nil { self.panel = CandidatePanel() }
+                self.panel?.showPreview(text, at: anchor, clientLevel: Int(client.windowLevel()))
+            }
+            return true
+        }
         guard let segment = session.current, segment.directKana == nil else {
-            panel?.dismiss()
+            dismissCandidates()
             return true
         }
         var anchor = NSRect.zero
