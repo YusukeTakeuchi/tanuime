@@ -190,7 +190,7 @@ final class Controller: IMKInputController {
     private func update(_ client: IMKTextInput, replacing range: NSRange) -> Bool {
         client.setMarkedText(session.markedText, selectionRange: session.selection, replacementRange: range)
         previewTask?.cancel()
-        if session.state == "composing" {
+        if session.canPreview {
             if panel?.ignoresMouseEvents == false { panel?.dismiss() }
             // Coalesce rapid keystrokes before running dictionary and Lua lookups.
             previewTask = Task { @MainActor [weak self] in
@@ -247,6 +247,9 @@ final class Controller: IMKInputController {
     @objc func reloadLua(_ sender: Any?) {
         Settings.shared.reload()
         if Settings.shared.failed { NSSound.beep() }
+        if !Settings.shared.current.preview && session.state == "composing" {
+            dismissCandidates()
+        }
     }
 
     @objc func toggleLua(_ sender: Any?) {

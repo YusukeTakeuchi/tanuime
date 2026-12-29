@@ -4,7 +4,7 @@
 
 ```lua
 local ime = require("tanuime")
-ime.setup{history = true, page_size = 9}
+ime.setup{history = true, page_size = 9, preview = true}
 ime.symbol(",", "，")
 ime.symbol(".", "．")
 ime.word("たぬいめ", "TanuIME")
@@ -13,6 +13,7 @@ ime.map("converting", "<C-n>", "next_candidate")
 ime.unmap("composing", "<C-k>")
 ```
 
+- `preview=false` で入力中の先頭候補のプレビューをオフにします。既定値は `true` です。オフの間はプレビュー用の候補生成とフィルターを呼び出しません。Space での変換は通常どおり使えます。
 - `history=false` はメモリ内の履歴も含めて参照と学習を停止します。保存済み履歴は消えません。`true` では[SaveHistory の設定](../README.md#候補の順序と履歴)に従います。`page_size` は 1〜9 です。
 - `word` は同じ読みに複数登録でき、通常の辞書より優先します。`symbol` のキーは入力される文字です。
 - 状態は `idle`（未入力）、`composing`（読み）、`converting`（候補）、`kana`（かな変換）。個別指定を全状態の `*` より優先します。英数モードとかな・英数キーは対象外です。

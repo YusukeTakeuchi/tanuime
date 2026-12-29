@@ -25,6 +25,28 @@ import Testing
     #expect(history.choice("たぬ") == nil)
 }
 
+@MainActor @Test func previewSetting() throws {
+    let session = Session(history: History())
+    session.insert("たぬ", literal: true)
+    #expect(session.canPreview)
+    session.config = try Configuration(script: """
+    local ime = require("tanuime")
+    ime.setup{preview=false}
+    local calls = 0
+    ime.candidates(function()
+      calls = calls + 1
+      return {"候補" .. calls}
+    end)
+    """)
+    #expect(!session.canPreview)
+    #expect(session.preview() == nil)
+    session.cycle()
+    #expect(session.display == "候補1")
+    session.cancel()
+    session.config = try Configuration(script: "require('tanuime').setup{preview=true}")
+    #expect(session.preview() != nil)
+}
+
 @MainActor @Test func reloadAndLimits() throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: url) }
@@ -33,7 +55,7 @@ import Testing
     try "require('tanuime').setup{page_size=4}".write(to: url, atomically: true, encoding: .utf8)
     settings.reload(url: url)
     #expect(settings.current.pageSize == 4)
-    for invalid in ["!", "while true do end",
+    for invalid in ["!", "while true do end", "require('tanuime').setup{preview=1}",
                     "string.rep('a', 10000000)", "require('tanuime').setup{page_size=0}"] {
         try invalid.write(to: url, atomically: true, encoding: .utf8)
         settings.reload(url: url)

@@ -259,9 +259,11 @@ final class Session {
         parts[active].index = page.lowerBound + offset
         return true
     }
+    var canPreview: Bool { config.preview && state == "composing" }
+
     // Keep preview candidates out of parts so finish() commits only the reading.
     func preview() -> String? {
-        guard state == "composing" else { return nil }
+        guard canPreview else { return nil }
         return segments(reading, split: true).map(\.value).joined()
     }
 

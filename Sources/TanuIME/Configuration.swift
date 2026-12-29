@@ -34,6 +34,7 @@ struct Configuration {
     private var hasProviders = false
     var pageSize = 9
     var history = true
+    var preview = true
     var symbols = [String: String]()
     var words = [String: [Choice]]()
     var bindings = [String: [String: Binding]]()
@@ -59,6 +60,7 @@ struct Configuration {
                 guard let size = Int(key), (1...9).contains(size) else { throw ConfigError.invalid }
                 pageSize = size
             case "history": history = key == "true"
+            case "preview": preview = key == "true"
             case "romaji":
                 guard key.utf8.count <= 16, key.utf8.allSatisfy({ (97...122).contains($0) }) else {
                     throw ConfigError.invalid
