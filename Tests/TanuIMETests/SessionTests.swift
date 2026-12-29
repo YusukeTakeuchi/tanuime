@@ -14,6 +14,32 @@ import Testing
     #expect(JIS.symbol(27, shifted: false, characters: "-") == "ー")
 }
 
+@Test func halfWidthKeys() {
+    for c in "0123456789%#$&*()+:;=@^_" {
+        #expect(JIS.symbol(0, shifted: !c.isNumber, characters: String(c)) == String(c))
+    }
+    for key in ["a", "A", " ", "\t", "\r", "\u{F700}", "12"] {
+        #expect(JIS.symbol(0, shifted: false, characters: key) == nil)
+    }
+}
+
+@MainActor @Test func mixedHalfWidthConversion() {
+    let session = Session(history: History())
+    for c in "yosan50%zou" {
+        let key = String(c)
+        if let symbol = JIS.symbol(0, shifted: c == "%", characters: key) {
+            session.insert(symbol, literal: true)
+        } else if let letter = JIS.letter(key, shifted: false) {
+            session.insert(letter)
+        }
+    }
+    #expect(session.display == "よさん50%ぞう")
+    session.cycle()
+    #expect(session.display.contains("50%"))
+    session.cancel()
+    #expect(session.display == "よさん50%ぞう")
+}
+
 @MainActor @Test func conversion() {
     let session = Session(history: History())
     for c in "nihongo" { session.insert(String(c)) }

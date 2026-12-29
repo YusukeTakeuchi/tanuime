@@ -34,8 +34,13 @@ enum JIS {
         case kVK_JIS_KeypadComma: return ","
         default:
             // Use the keyboard layout's character for keys whose positions differ on US and JIS.
-            return [",":"、", ".":"。", "-":"ー", "/":"・", "[":"「", "]":"」",
-                    "{":"『", "}":"』", "?":"？", "!":"！", "~":"〜"][characters]
+            if let mapped = [",":"、", ".":"。", "-":"ー", "/":"・", "[":"「", "]":"」",
+                    "{":"『", "}":"』", "?":"？", "!":"！", "~":"〜"][characters] {
+                return mapped
+            }
+            guard characters.count == 1, let c = characters.first, c.isASCII,
+                  c.isNumber || c.isPunctuation || c.isSymbol else { return nil }
+            return characters
         }
     }
 }
