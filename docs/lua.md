@@ -13,7 +13,7 @@ ime.map("converting", "<C-n>", "next_candidate")
 ime.unmap("composing", "<C-k>")
 ```
 
-- `history=false` はメモリ内の履歴も含めて参照と学習を停止します。保存済み履歴は消えません。`true` では[SaveHistory の設定](../../README.md#候補の順序と履歴)に従います。`page_size` は 1〜9 です。
+- `history=false` はメモリ内の履歴も含めて参照と学習を停止します。保存済み履歴は消えません。`true` では[SaveHistory の設定](../README.md#候補の順序と履歴)に従います。`page_size` は 1〜9 です。
 - `word` は同じ読みに複数登録でき、通常の辞書より優先します。`symbol` のキーは入力される文字です。
 - 状態は `idle`（未入力）、`composing`（読み）、`converting`（候補）、`kana`（かな変換）。個別指定を全状態の `*` より優先します。英数モードとかな・英数キーは対象外です。
 - キーは英字や記号、`<Space>`、`<Return>`、`<Esc>`、`<Backspace>`、`<Tab>`、`<Left>`、`<Right>`、`<Up>`、`<Down>`。修飾キーは Control、Option、Command、Shift の順に `<C-A-D-S-f>` のように書きます。OS が先に処理するキーには適用できません。
@@ -80,7 +80,7 @@ ime.romaji("zl", "→")
 
 ## 実行環境と制限
 
-Lua 5.4.8（[公式ソース](https://www.lua.org/ftp/lua-5.4.8.tar.gz)、[ライセンス](../../Scripts/Lua-LICENSE)）を静的に組み込みます。設定は UTF-8 で最大 256 KiB、Lua のメモリは 8 MiB です。外部ファイルや OS コマンド、debug、外部モジュールは利用できません。
+Lua 5.4.8（[公式ソース](https://www.lua.org/ftp/lua-5.4.8.tar.gz)、[ライセンス](../Scripts/Lua-LICENSE)）を静的に組み込みます。設定は UTF-8 で最大 256 KiB、Lua のメモリは 8 MiB です。外部ファイルや OS コマンド、debug、外部モジュールは利用できません。
 
 コールバックには入力内容が渡るため、信頼できる設定だけを使用してください。Lua 命令 1,000 件ごとに実行量と経過時間を確認します（設定時 200 万命令・50 ms、呼び出し時 25 万命令・10 ms）。ネイティブ関数の実行中は、この命令数によるチェックは行われません。
 

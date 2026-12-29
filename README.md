@@ -67,4 +67,4 @@ defaults write local.inputmethod.TanuIME SaveHistory -bool false
 
 ## カスタマイズ
 
-キー割り当て、ユーザー辞書、変換候補、ローマ字入力の設定方法は [Lua 設定ガイド](docs/lua/README.md) を参照してください。
+キー割り当て、ユーザー辞書、変換候補、ローマ字入力の設定方法は [Lua 設定ガイド](docs/lua.md) を参照してください。
