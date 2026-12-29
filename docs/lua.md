@@ -18,7 +18,7 @@ ime.unmap("composing", "<C-k>")
 - `word` は同じ読みに複数登録でき、通常の辞書より優先します。`symbol` のキーは入力される文字です。
 - 状態は `idle`（未入力）、`composing`（読み）、`converting`（候補）、`kana`（かな変換）。個別指定を全状態の `*` より優先します。英数モードとかな・英数キーは対象外です。
 - キーは英字や記号、`<Space>`、`<Return>`、`<Esc>`、`<Backspace>`、`<Tab>`、`<Left>`、`<Right>`、`<Up>`、`<Down>`。修飾キーは Control、Option、Command、Shift の順に `<C-A-D-S-f>` のように書きます。OS が先に処理するキーには適用できません。
-- 操作名は `commit`、`cancel`、`backspace`、`convert`、`next_candidate`、`prev_candidate`、`next_segment`、`prev_segment`、`expand_segment`、`shrink_segment`、`cursor_left`、`cursor_right`、`hiragana`、`katakana`、`half_space`、`pass`。`unmap` は `pass` と同じく未確定入力を確定し、キーをアプリに渡します。
+- 操作名は `commit`、`cancel`、`backspace`、`convert`、`next_candidate`、`prev_candidate`、`next_segment`、`prev_segment`、`expand_segment`、`shrink_segment`、`cursor_left`、`cursor_right`、`hiragana`、`katakana`、`half_space`、`ignore`、`pass`。`ignore` は入力状態を変えずにキーを無視します。`unmap` は `pass` と同じく未確定入力を確定し、キーをアプリに渡します。
 
 ## 辞書ファイルを読み込む
 

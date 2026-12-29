@@ -132,6 +132,8 @@ final class Controller: IMKInputController {
         case .insert(let text):
             if session.current != nil { session.cancel() }
             session.insert(text, literal: true)
+        case .action(.ignore):
+            return true
         case .action(.pass):
             commitComposition(sender)
             return false

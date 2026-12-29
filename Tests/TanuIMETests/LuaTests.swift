@@ -193,6 +193,18 @@ import Testing
     #expect(config.binding("composing", Keymap.key(e)) == .action(.hiragana))
 }
 
+@MainActor @Test func unboundControlKeys() throws {
+    let n = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .control,
+                                          timestamp: 0, windowNumber: 0, context: nil, characters: "\u{e}",
+                                          charactersIgnoringModifiers: "n", isARepeat: false, keyCode: 45))
+    #expect(Keymap.standard(n, state: "idle") == .pass)
+    for state in ["composing", "converting", "kana"] {
+        #expect(Keymap.standard(n, state: state) == .ignore)
+    }
+    let config = try Configuration(script: "require('tanuime').map('converting','<C-n>','next_candidate')")
+    #expect(config.binding("converting", Keymap.key(n)) == .action(.nextCandidate))
+}
+
 @MainActor @Test func standardLibrariesAndModules() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

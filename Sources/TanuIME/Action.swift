@@ -2,7 +2,7 @@ import Carbon
 import AppKit
 
 enum Action: String {
-    case commit, cancel, convert, backspace, hiragana, katakana, pass
+    case commit, cancel, convert, backspace, hiragana, katakana, pass, ignore
     case nextCandidate = "next_candidate", prevCandidate = "prev_candidate"
     case nextSegment = "next_segment", prevSegment = "prev_segment"
     case expandSegment = "expand_segment", shrinkSegment = "shrink_segment"
@@ -43,7 +43,8 @@ enum Keymap {
         if let kana = JIS.kanaShortcut(code, flags: flags) {
             return kana == .hiragana ? .hiragana : .katakana
         }
-        if !flags.intersection([.command, .control, .option]).isEmpty { return .pass }
+        if !flags.intersection([.command, .option]).isEmpty { return .pass }
+        if flags.contains(.control) { return state == "idle" ? .pass : .ignore }
         let shift = flags.contains(.shift)
         if code == kVK_Space && shift { return .halfSpace }
         guard state != "idle" else { return nil }
