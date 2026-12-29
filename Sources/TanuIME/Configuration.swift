@@ -47,7 +47,7 @@ struct Configuration {
 
     init(script: String, directory: URL = Settings.url.deletingLastPathComponent()) throws {
         var importer = DictionaryImport(directory: directory)
-        let lua = try LuaRuntime(script)
+        let lua = try LuaRuntime(script, directory: directory)
         runtime = lua
         var rules = [String: String]()
         for row in lua.rows {

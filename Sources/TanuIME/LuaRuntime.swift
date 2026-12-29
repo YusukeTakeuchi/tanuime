@@ -6,9 +6,9 @@ enum ConfigError: Error { case invalid }
 final class LuaRuntime {
     private let vm: OpaquePointer
 
-    init(_ script: String) throws {
+    init(_ script: String, directory: URL) throws {
         guard script.utf8.count <= 262144, let pointer = runtime_new() else { throw ConfigError.invalid }
-        guard runtime_load(pointer, luaAPI, script, script.utf8.count) == 0 else {
+        guard runtime_load(pointer, luaAPI, script, script.utf8.count, directory.path) == 0 else {
             runtime_free(pointer)
             throw ConfigError.invalid
         }

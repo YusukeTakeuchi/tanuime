@@ -8,7 +8,9 @@
 struct Runtime {
     lua_State *L;
     size_t used;
-    int ticks;
+    bool loading;
+    uint64_t callback_ms;
+    uint64_t started;
     uint64_t deadline;
 };
 
@@ -30,7 +32,7 @@ static void check(lua_State *L, lua_Debug *ar) {
     void *ud;
     lua_getallocf(L, &ud);
     Runtime *vm = ud;
-    if (--vm->ticks <= 0 || clock_gettime_nsec_np(CLOCK_MONOTONIC) >= vm->deadline)
+    if (clock_gettime_nsec_np(CLOCK_MONOTONIC) >= vm->deadline)
         luaL_error(L, "execution limit");
 }
 
@@ -58,8 +60,22 @@ void runtime_free(Runtime *vm) {
 
 // Keep all allocating Lua operations inside a protected C call. Lua errors
 // (including allocator failures) must never longjmp across Swift frames.
-static int bind_env(lua_State *L) {
-    lua_setupvalue(L, 1, 1);
+static void set_deadline(Runtime *vm, uint64_t ms) {
+    vm->deadline = ms ? vm->started + ms * 1000000 : UINT64_MAX;
+}
+
+static int set_timeout(lua_State *L) {
+    void *ud;
+    lua_getallocf(L, &ud);
+    Runtime *vm = ud;
+    if (!lua_isnil(L, 1)) {
+        if (!vm->loading) return luaL_error(L, "load_ms only applies during configuration");
+        set_deadline(vm, luaL_checkinteger(L, 1));
+    }
+    if (!lua_isnil(L, 2)) {
+        vm->callback_ms = luaL_checkinteger(L, 2);
+        if (!vm->loading) set_deadline(vm, vm->callback_ms);
+    }
     return 0;
 }
 
@@ -78,34 +94,33 @@ static int date_string(lua_State *L) {
 }
 
 static int initialize(lua_State *L) {
-    luaL_requiref(L, "_G", luaopen_base, 1);
-    luaL_requiref(L, "string", luaopen_string, 1);
-    luaL_requiref(L, "math", luaopen_math, 1);
-    luaL_requiref(L, "table", luaopen_table, 1);
-    luaL_requiref(L, "utf8", luaopen_utf8, 1);
-    lua_settop(L, 3);
-    lua_pushcfunction(L, bind_env);
-    lua_setglobal(L, "bind");
-    lua_pushcfunction(L, date_string);
-    lua_setglobal(L, "date_string");
+    luaL_openlibs(L);
     if (luaL_loadstring(L, lua_touserdata(L, 1)) ||
         luaL_loadbufferx(L, lua_touserdata(L, 2), lua_tointeger(L, 3), "@init.lua", "t"))
         return lua_error(L);
-    lua_call(L, 1, 2);
+    lua_pushcfunction(L, date_string);
+    lua_pushcfunction(L, set_timeout);
+    lua_pushstring(L, (const char *)lua_touserdata(L, 4));
+    lua_call(L, 4, 2);
     lua_setfield(L, LUA_REGISTRYINDEX, "dispatch");
     return 1;
 }
 
-int runtime_load(Runtime *vm, const char *api, const char *script, size_t size) {
+int runtime_load(Runtime *vm, const char *api, const char *script, size_t size, const char *directory) {
     lua_State *L = vm->L;
-    vm->ticks = 2000;
-    vm->deadline = clock_gettime_nsec_np(CLOCK_MONOTONIC) + 50000000;
+    vm->loading = true;
+    vm->callback_ms = 10;
+    vm->started = clock_gettime_nsec_np(CLOCK_MONOTONIC);
+    set_deadline(vm, 50);
     lua_sethook(L, check, LUA_MASKCOUNT, 1000);
     lua_pushcfunction(L, initialize);
     lua_pushlightuserdata(L, (void *)api);
     lua_pushlightuserdata(L, (void *)script);
     lua_pushinteger(L, size);
-    return lua_pcall(L, 3, 1, 0) || clock_gettime_nsec_np(CLOCK_MONOTONIC) >= vm->deadline;
+    lua_pushlightuserdata(L, (void *)directory);
+    int status = lua_pcall(L, 4, 1, 0);
+    vm->loading = false;
+    return status || clock_gettime_nsec_np(CLOCK_MONOTONIC) >= vm->deadline;
 }
 
 size_t runtime_count(Runtime *vm) {
@@ -170,8 +185,8 @@ static int dispatch(lua_State *L) {
 int runtime_call(Runtime *vm, int id, const void *context) {
     lua_State *L = vm->L;
     lua_settop(L, 0);
-    vm->ticks = 250;
-    vm->deadline = clock_gettime_nsec_np(CLOCK_MONOTONIC) + 10000000;
+    vm->started = clock_gettime_nsec_np(CLOCK_MONOTONIC);
+    set_deadline(vm, vm->callback_ms);
     lua_pushcfunction(L, dispatch);
     lua_pushinteger(L, id);
     lua_pushlightuserdata(L, (void *)context);

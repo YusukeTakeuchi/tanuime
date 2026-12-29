@@ -33,7 +33,7 @@ import Testing
     try "require('tanuime').setup{page_size=4}".write(to: url, atomically: true, encoding: .utf8)
     settings.reload(url: url)
     #expect(settings.current.pageSize == 4)
-    for invalid in ["!", "require('os')", "io.open('file')", "while true do end",
+    for invalid in ["!", "while true do end",
                     "string.rep('a', 10000000)", "require('tanuime').setup{page_size=0}"] {
         try invalid.write(to: url, atomically: true, encoding: .utf8)
         settings.reload(url: url)
@@ -169,4 +169,54 @@ import Testing
     #expect(Keymap.standard(e, state: "composing") == .katakana)
     let config = try Configuration(script: "require('tanuime').map('composing','<C-k>','hiragana')")
     #expect(config.binding("composing", Keymap.key(e)) == .action(.hiragana))
+}
+
+@MainActor @Test func standardLibrariesAndModules() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try "require('tanuime').setup{page_size=5}".write(
+        to: directory.appendingPathComponent("settings.lua"), atomically: true, encoding: .utf8)
+    let config = try Configuration(script: """
+    local ime = require('tanuime')
+    ime.set_timeout{load_ms=1000}
+    assert(require('os') == os and debug.getinfo and coroutine.create and package.loadlib)
+    assert(os.execute('true'))
+    local f = assert(io.tmpfile())
+    f:write('ok')
+    f:seek('set')
+    assert(f:read('a') == 'ok')
+    f:close()
+    require('settings')
+    """, directory: directory)
+    #expect(config.pageSize == 5)
+}
+
+@MainActor @Test func dynamicTimeouts() throws {
+    let config = try Configuration(script: """
+    local ime = require('tanuime')
+    for _,v in ipairs({{}, {bad=1}, {callback_ms=-1}, {load_ms=0.5}, {load_ms='5'}}) do
+      assert(not pcall(ime.set_timeout, v))
+    end
+    local function work()
+      local start = os.clock()
+      while os.clock() - start < 0.02 do end
+      return ime.commit('ok')
+    end
+    ime.set_timeout{load_ms=0, callback_ms=1}
+    for i=1,3000000 do end
+    ime.map('*','a', work)
+    ime.map('*','b', function()
+      ime.set_timeout{callback_ms=500}
+      return work()
+    end)
+    ime.map('*','c', function()
+      ime.set_timeout{callback_ms=1}
+      return work()
+    end)
+    """)
+    #expect(config.binding("idle", "a") == nil)
+    #expect(config.binding("idle", "b") == .commit("ok"))
+    #expect(config.binding("idle", "a") == .commit("ok"))
+    #expect(config.binding("idle", "c") == nil)
 }

@@ -1,6 +1,5 @@
-// The user chunk only sees this environment. Registration records stay private.
 let luaAPI = #"""
-local script = ...
+local script, date_string, set_timeout, directory = ...
 local ime, rows = {}, {}
 local callbacks, providers, filters = {}, {}, {}
 local loading, notified = true, false
@@ -64,13 +63,18 @@ function ime.import_dictionary(path, options)
 end
 function ime.word(reading,text) add("word",reading,text) end
 
-local env = {
-  require = function(name) assert(name == "tanuime") return ime end,
-  pairs=pairs, ipairs=ipairs, next=next, type=type, tostring=tostring,
-  tonumber=tonumber, assert=assert, error=error, select=select,
-  table=table, math=math, utf8=utf8, string=string, _VERSION=_VERSION
-}
-string.dump = nil
+function ime.set_timeout(options)
+  assert(type(options) == "table" and next(options) ~= nil)
+  for k,v in pairs(options) do
+    assert(k == "load_ms" or k == "callback_ms", "unknown timeout option")
+    assert(numberType(v) == "integer" and v >= 0 and v <= 2147483647, "invalid timeout")
+  end
+  set_timeout(options.load_ms, options.callback_ms)
+end
+
+package.loaded.tanuime = ime
+package.path = directory .. "/?.lua;" .. directory .. "/?/init.lua;" .. package.path
+package.cpath = directory .. "/?.so;" .. package.cpath
 -- table.move can traverse an unbounded sparse range in native code.
 local move = table.move
 function table.move(t, first, last, dest, target)
@@ -78,7 +82,6 @@ function table.move(t, first, last, dest, target)
   assert(last - first >= 0 and last - first < 65536 or last < first)
   return move(t, first, last, dest, target)
 end
-bind(script, env)
 script()
 loading = false
 
