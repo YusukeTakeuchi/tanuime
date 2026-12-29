@@ -77,7 +77,38 @@ end)
 
 キー関数は操作名、`ime.insert(text)`（読みへ挿入）、`ime.commit(text)`（入力全体を置換して確定）のいずれかを返します。`nil` やエラー時は標準操作に戻ります。`ime.date` はローカル時刻を strftime 形式で返します。`ime.notify(message)` は短い通知を画面に表示します。
 
-`ctx` は state、reading（対象の読み）、full_reading、text、segments（reading と text の配列）、segment_count、segment_index、candidate_count、candidate_index を含みます。番号は 1 始まりで、対象がなければ nil です。候補生成は文節ごとに行い、動的候補をユーザー辞書より先に表示します。動的候補は `learn=true` の場合だけ学習します。
+候補生成は文節ごとに行い、動的候補をユーザー辞書より先に表示します。動的候補は `learn=true` の場合だけ学習します。
+
+## コールバックに渡される `ctx`
+
+`ime.map`、`ime.candidates`、`ime.filter` のコールバックは、第 1 引数に入力状態を表す Lua テーブル `ctx` を受け取ります。
+
+| フィールド | 型 | 内容 |
+|---|---|---|
+| `ctx.state` | 文字列 | `"idle"`（未入力）、`"composing"`（読みを入力中）、`"converting"`（候補を選択中）、`"kana"`（ひらがな・カタカナに直接変換中）のいずれか。 |
+| `ctx.reading` | 文字列 | キー操作では選択中の文節の読み。文節がなければ入力全体の読み。候補生成とフィルターでは、処理対象の文節の読み。未入力時は `""`。 |
+| `ctx.full_reading` | 文字列 | 未確定入力全体の変換前の読み。末尾のローマ字 `n` は「ん」として扱います。未入力時は `""`。 |
+| `ctx.text` | 文字列 | 入力欄に表示している未確定文字列全体。変換中は各文節の表示文字列をつないだもの。未入力時は `""`。 |
+| `ctx.segments` | テーブルの配列 | 入力順に並んだ文節。各要素の `reading` は文節の読み、`text` は現在の表示文字列です。文節がなければ空の配列 `{}`。 |
+| `ctx.segment_count` | 整数 | 文節の総数。`#ctx.segments` と同じで、文節がなければ `0`。 |
+| `ctx.segment_index` | 整数または `nil` | 選択中の文節の番号（1 始まり）。文節がなければ `nil`。 |
+| `ctx.candidate_count` | 整数 | 選択中の文節が保持する全ページの候補数。候補がなければ `0`。`"kana"` でも以前の候補を保持していれば、その件数が入ります。 |
+| `ctx.candidate_index` | 整数または `nil` | 全ページを通した選択中の候補番号（1 始まり）。例えば 1 ページ 9 件なら 2 ページ目の先頭は `10`。`"converting"` 以外では `nil`。 |
+| `ctx.app` | 文字列または `nil` | 最前面のアプリのバンドル ID（例 `"com.apple.TextEdit"`）。取得できない場合は `nil`。 |
+
+例えば「にほんご」を「日本」「語」の 2 文節に変換し、「語」を選択しているとき、キー操作のコールバックでは次の値を参照できます。
+
+```text
+ctx.full_reading  -- "にほんご"
+ctx.text          -- "日本語"
+ctx.reading       -- "ご"
+ctx.segment_count -- 2
+ctx.segment_index -- 2
+ctx.segments[1]   -- { reading = "にほん", text = "日本" }
+ctx.segments[2]   -- { reading = "ご", text = "語" }
+```
+
+**候補生成とフィルターの呼び出し時点**では、`ctx.reading` に処理対象の読みが入り、ほかのフィールドは新しい候補を反映する前の状態を示します。例えば最初の変換では `ctx.state` は `"composing"`、`ctx.segment_count` は `0` です。文節の伸縮時には `ctx.reading` と選択中の文節の読みが異なる場合があります。`ime.filter` で処理対象の候補数を調べるには、第 2 引数の配列の長さ `#candidates` を使います。
 
 ## 候補の絞り込みとアプリ別設定
 
@@ -97,7 +128,7 @@ ime.filter(function(ctx, candidates)
 end)
 ```
 
-`ctx.app` は最前面のアプリのバンドル ID です。候補には text、source（lua / user / dictionary / kana / correction）、annotation（任意の注釈）、learn（学習対象）、learned（直近の選択）が含まれます。フィルターは渡された候補を並べ替えたり抜き出したりして配列で返します。新しい候補は `ime.candidates` で追加してください。登録順に適用し、最後に重複を除きます。空になった場合は元の読みを表示します。
+候補には text、source（lua / user / dictionary / kana / correction）、annotation（任意の注釈）、learn（学習対象）、learned（直近の選択）が含まれます。フィルターは渡された候補を並べ替えたり抜き出したりして配列で返します。新しい候補は `ime.candidates` で追加してください。登録順に適用し、最後に重複を除きます。空になった場合は元の読みを表示します。
 
 ## ローマ字入力の拡張
 
