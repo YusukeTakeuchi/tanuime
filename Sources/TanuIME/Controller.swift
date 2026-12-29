@@ -79,46 +79,32 @@ final class Controller: IMKInputController {
             return true
         }
         guard !roman else { return false }
-        if let kana = JIS.kanaShortcut(code, flags: event.modifierFlags) {
-            guard !session.display.isEmpty else { return false }
-            session.convertKana(kana)
-            panel?.dismiss()
-            client.setMarkedText(session.markedText, selectionRange: session.selection, replacementRange: replacement)
-            return true
-        }
-        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
+        let config = Settings.shared.current
+        session.config = config
+        let state = session.state
+        let action = config.binding(state, Keymap.key(event)) ?? Keymap.standard(event, state: state)
+        let chars = event.characters ?? ""
+        switch action {
+        case .pass:
             commitComposition(sender)
             return false
-        }
-        let pending = !session.display.isEmpty
-        if session.current != nil, session.current?.directKana == nil, !shift, let chars = event.characters,
-           let number = Int(chars), (1...9).contains(number) {
-            if session.selectRow(number - 1) { commitComposition(sender) }
-            return true
-        }
-        switch code {
-        case kVK_Return, kVK_ANSI_KeypadEnter:
+        case .commit:
             commitComposition(sender)
-            return pending
-        case kVK_Delete where pending: session.delete()
-        case kVK_Escape where pending: session.cancel()
-        case kVK_Space where shift:
+            return state != "idle"
+        case .halfSpace:
             if session.current != nil { commitComposition(sender) }
             if session.display.isEmpty {
                 client.insertText(" ", replacementRange: replacement)
                 return true
             }
             session.insert(" ", literal: true)
-        case kVK_Space where pending: session.cycle()
-        case kVK_DownArrow where pending: session.cycle()
-        case kVK_UpArrow where pending: session.cycle(-1)
-        case kVK_Tab where session.current != nil: session.move(shift ? -1 : 1)
-        case kVK_LeftArrow where pending: session.move(-1, resize: shift)
-        case kVK_RightArrow where pending: session.move(1, resize: shift)
-        default:
+        case nil:
+            if state == "converting", !shift, let n = Int(chars), (1...9).contains(n) {
+                if session.selectRow(n - 1) { commitComposition(sender) }
+                return true
+            }
             if session.current != nil { commitComposition(sender) }
-            let chars = event.characters ?? ""
-            if let symbol = JIS.symbol(code, shifted: shift, characters: chars) {
+            if let symbol = config.symbols[chars] ?? JIS.symbol(code, shifted: shift, characters: chars) {
                 session.insert(symbol, literal: true)
             } else if let letter = JIS.letter(chars, shifted: shift) {
                 if shift {
@@ -131,6 +117,9 @@ final class Controller: IMKInputController {
                 commitComposition(sender)
                 return false
             }
+        case let action?:
+            guard state != "idle" else { return false }
+            session.apply(action)
         }
         client.setMarkedText(session.markedText, selectionRange: session.selection, replacementRange: replacement)
         guard let segment = session.current, segment.directKana == nil else {
@@ -146,5 +135,36 @@ final class Controller: IMKInputController {
             self.commitComposition(self.client())
         }
         return true
+    }
+
+    override func menu() -> NSMenu! {
+        let menu = NSMenu()
+        let settings = Settings.shared
+        menu.addItem(withTitle: "設定ファイルを開く", action: #selector(editLua(_:)), keyEquivalent: "")
+        let title = settings.failed ? "設定を再読み込み（前回失敗）" : "設定を再読み込み"
+        menu.addItem(withTitle: title, action: #selector(reloadLua(_:)), keyEquivalent: "")
+        let item = menu.addItem(withTitle: "Lua を一時的に無効化", action: #selector(toggleLua(_:)), keyEquivalent: "")
+        item.state = settings.disabled ? .on : .off
+        return menu
+    }
+
+    @objc func editLua(_ sender: Any?) {
+        let url = Settings.url
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if !FileManager.default.fileExists(atPath: url.path) {
+                try Data("local ime = require('tanuime')\n".utf8).write(to: url, options: .withoutOverwriting)
+            }
+            if !NSWorkspace.shared.open(url) { NSSound.beep() }
+        } catch { NSSound.beep() }
+    }
+
+    @objc func reloadLua(_ sender: Any?) {
+        Settings.shared.reload()
+        if Settings.shared.failed { NSSound.beep() }
+    }
+
+    @objc func toggleLua(_ sender: Any?) {
+        Settings.shared.disabled.toggle()
     }
 }

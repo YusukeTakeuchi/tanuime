@@ -12,7 +12,7 @@ final class CandidatePanel: NSPanel {
     private var choose: ((Int) -> Void)?
     private let header = NSTextField(labelWithString: "")
     private let footer = NSTextField(labelWithString: "")
-    private let rows = (0..<Session.Segment.pageSize).map { _ in CandidateButton() }
+    private let rows = (0..<9).map { _ in CandidateButton() }
 
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],

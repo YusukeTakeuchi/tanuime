@@ -77,14 +77,19 @@ final class Session {
     struct Segment {
         let reading: String
         let candidates: [String]
-        static let pageSize = 9
+        let pageSize: Int
         var page: Range<Int> {
-            let start = index - index % Self.pageSize
-            return start..<min(start + Self.pageSize, candidates.count)
+            let start = index - index % pageSize
+            return start..<min(start + pageSize, candidates.count)
         }
         var index = 0
         var directKana: String?
         var value: String { directKana ?? candidates[index] }
+    }
+    var config = Configuration()
+    var state: String {
+        if let current { return current.directKana == nil ? "converting" : "kana" }
+        return display.isEmpty ? "idle" : "composing"
     }
     private var input = ComposingText()
     private let history: History
@@ -122,8 +127,13 @@ final class Session {
         else { cancel() }
     }
     private func segment(_ key: String) -> Segment {
-        let candidates = DictionaryEngine.shared.lookup(key, preferred: history.choice(key))
-        return Segment(reading: key, candidates: candidates)
+        let preferred = config.history ? history.choice(key) : nil
+        var words = config.words[key] ?? []
+        if let preferred, words.contains(preferred) { words.insert(preferred, at: 0) }
+        let matches = DictionaryEngine.shared.lookup(key, preferred: preferred)
+        var seen = Set<String>()
+        return Segment(reading: key, candidates: (words + matches).filter { seen.insert($0).inserted },
+                       pageSize: config.pageSize)
     }
     func convertKana(_ kana: Kana) {
         guard !display.isEmpty else { return }
@@ -131,7 +141,7 @@ final class Session {
         let key = current?.reading ?? reading
         let value = key.applyingTransform(.hiraganaToKatakana, reverse: kana == .hiragana) ?? key
         if parts.isEmpty {
-            parts = [Segment(reading: key, candidates: [], directKana: value)]
+            parts = [Segment(reading: key, candidates: [], pageSize: config.pageSize, directKana: value)]
         } else {
             parts[active].directKana = value
         }
@@ -174,7 +184,7 @@ final class Session {
     }
     func finish() -> String {
         let result = parts.isEmpty ? reading : display
-        for part in parts where part.directKana == nil { history.learn(part.reading, part.value) }
+        for part in parts where config.history && part.directKana == nil { history.learn(part.reading, part.value) }
         input.stopComposition()
         parts = []
         active = 0

@@ -13,6 +13,7 @@ app: test
 	install_name_tool -add_rpath @executable_path/../Frameworks $(CONTENTS)/MacOS/TanuIME
 	ditto .build/release/*WithDefaultDictionary.bundle/Dictionary $(RES)/Dictionary
 	install -m 644 .build/checkouts/AzooKeyKanaKanjiConverter/Sources/*WithDefaultDictionary/azooKey_dictionary_storage/LICENSE $(RES)/Dictionary-LICENSE
+	install -m 644 Scripts/Lua-LICENSE $(RES)/Lua-LICENSE
 	swift Scripts/Bundle.swift $(CONTENTS)
 	plutil -lint $(CONTENTS)/Info.plist
 	codesign --force --sign - $(APP)

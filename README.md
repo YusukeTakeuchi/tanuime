@@ -64,3 +64,26 @@ defaults write local.inputmethod.TanuIME SaveHistory -bool false
 オフにすると、再起動までの間だけメモリ内で学習し、保存済みの履歴は読み書きしません。保存済みの履歴も削除するには、オフにして再起動した後に `defaults delete local.inputmethod.TanuIME Choices` を実行します。
 
 保存を再開するには `defaults write local.inputmethod.TanuIME SaveHistory -bool true` を実行し、TanuIME を再起動します。
+
+## Lua で設定する
+
+入力メニューの「設定ファイルを開く」で `~/.config/tanuime/init.lua` を作成・編集し、「設定を再読み込み」を選びます。失敗すると警告音が鳴り、前回の設定を維持します。「Lua を一時的に無効化」で標準設定に戻せます。
+
+```lua
+local ime = require("tanuime")
+ime.setup{history = true, page_size = 9}
+ime.symbol(",", "，")
+ime.symbol(".", "．")
+ime.word("たぬいめ", "TanuIME")
+ime.map("composing", "<C-f>", "cursor_right")
+ime.map("converting", "<C-n>", "next_candidate")
+ime.unmap("composing", "<C-k>")
+```
+
+- `history=false` はメモリ内の履歴も含めて参照と学習を停止します。保存済み履歴は消えません。`true` では上記の SaveHistory 設定に従います。`page_size` は 1〜9 です。
+- `word` は同じ読みに複数登録でき、通常の辞書より優先します。`symbol` のキーは入力される文字です。
+- 状態は `idle`（未入力）、`composing`（読み）、`converting`（候補）、`kana`（かな変換）。個別指定を全状態の `*` より優先します。英数モードとかな・英数キーは対象外です。
+- キーは英字や記号、`<Space>`、`<Return>`、`<Esc>`、`<Backspace>`、`<Tab>`、`<Left>`、`<Right>`、`<Up>`、`<Down>`。修飾キーは Control、Option、Command、Shift の順に `<C-A-D-S-f>` のように書きます。OS が先に処理するキーには適用できません。
+- 操作名は `commit`、`cancel`、`backspace`、`convert`、`next_candidate`、`prev_candidate`、`next_segment`、`prev_segment`、`expand_segment`、`shrink_segment`、`cursor_left`、`cursor_right`、`hiragana`、`katakana`、`half_space`、`pass`。`unmap` は `pass` と同じく未確定入力を確定し、キーをアプリに渡します。
+
+Lua 5.4.8（[公式ソース](https://www.lua.org/ftp/lua-5.4.8.tar.gz)、[ライセンス](Scripts/Lua-LICENSE)）を静的に組み込みます。設定は UTF-8 で最大 256 KiB、Lua のメモリは 8 MiB です。外部ファイルや OS コマンド、debug、外部モジュールは利用できません。
