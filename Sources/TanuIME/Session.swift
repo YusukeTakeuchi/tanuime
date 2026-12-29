@@ -181,6 +181,7 @@ final class Session {
         var value: String { directKana ?? choices[index].text }
     }
     var config = Configuration()
+    var beforeText: (() -> String?)?
     var applicationID: () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
     var state: String {
         if let current { return current.directKana == nil ? "converting" : "kana" }
@@ -255,6 +256,7 @@ final class Session {
             "segments": parts.map { ["reading": $0.reading, "text": $0.value] },
             "segment_count": parts.count, "candidate_count": current?.choices.count ?? 0
         ]
+        ctx["before_text"] = beforeText?()
         ctx["app"] = applicationID()
         if let current {
             ctx["segment_index"] = active + 1

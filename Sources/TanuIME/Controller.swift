@@ -45,6 +45,29 @@ enum JIS {
     }
 }
 
+// Share one lazy document lookup across all Lua callbacks for a key or preview.
+func beforeTextProvider(position: @escaping () -> Int,
+                        substring: @escaping (NSRange) -> String?) -> () -> String? {
+    var fetched = false
+    var result: String?
+    return {
+        if fetched { return result }
+        fetched = true
+        let end = position()
+        guard end >= 0, end != NSNotFound else { return nil }
+        if end == 0 {
+            result = ""
+        } else {
+            let size = min(end, 64)
+            let range = NSRange(location: end - size, length: size)
+            if let text = substring(range), text.utf16.count == size {
+                result = text
+            }
+        }
+        return result
+    }
+}
+
 @objc(TanuInputController)
 @MainActor
 final class Controller: IMKInputController {
@@ -84,6 +107,16 @@ final class Controller: IMKInputController {
         client.insertText(text, replacementRange: replacement)
     }
 
+    private func textReader(_ client: IMKTextInput) -> (NSRange) -> String? {
+        { range in
+            var actual = NSRange(location: NSNotFound, length: 0)
+            if let text = client.string(from: range, actualRange: &actual) {
+                return actual == range ? text : nil
+            }
+            return client.attributedSubstring(from: range)?.string
+        }
+    }
+
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
         guard let event, event.type == .keyDown, let client = sender as? IMKTextInput else { return false }
         let code = Int(event.keyCode)
@@ -91,15 +124,12 @@ final class Controller: IMKInputController {
         let plainKana = code == kVK_JIS_Kana &&
             event.modifierFlags.intersection([.command, .option, .shift, .control]).isEmpty
         let doubleKana = kanaPress.register(kana: plainKana, repeatKey: event.isARepeat, time: event.timestamp)
+        let substring = textReader(client)
+        defer { session.beforeText = nil }
         if doubleKana, session.display.isEmpty {
             if let (target, range) = Reconversion.target(selection: client.selectedRange(), last: lastCommit,
-                length: { client.length() }, substring: { range in
-                    var actual = NSRange(location: NSNotFound, length: 0)
-                    if let text = client.string(from: range, actualRange: &actual) {
-                        return actual == range ? text : nil
-                    }
-                    return client.attributedSubstring(from: range)?.string
-                }) {
+                length: { client.length() }, substring: substring) {
+                session.beforeText = beforeTextProvider(position: { range.location }, substring: substring)
                 session.config = Settings.shared.current
                 original = target
                 session.insert(target.reading, literal: true)
@@ -120,6 +150,9 @@ final class Controller: IMKInputController {
         let config = Settings.shared.current
         session.config = config
         let state = session.state
+        session.beforeText = beforeTextProvider(position: {
+            state == "idle" ? client.selectedRange().location : client.markedRange().location
+        }, substring: substring)
         let binding = config.binding(state, Keymap.key(event), context: session.context())
             ?? Keymap.standard(event, state: state).map(Binding.action)
         let chars = event.characters ?? ""
@@ -198,7 +231,11 @@ final class Controller: IMKInputController {
             // Coalesce rapid keystrokes before running dictionary and Lua lookups.
             previewTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(50))
-                guard !Task.isCancelled, let self, let text = self.session.preview() else { return }
+                guard !Task.isCancelled, let self else { return }
+                self.session.beforeText = beforeTextProvider(position: { client.markedRange().location },
+                                                             substring: self.textReader(client))
+                defer { self.session.beforeText = nil }
+                guard let text = self.session.preview() else { return }
                 var anchor = NSRect.zero
                 _ = client.attributes(forCharacterIndex: 0, lineHeightRectangle: &anchor)
                 guard anchor != .zero else {

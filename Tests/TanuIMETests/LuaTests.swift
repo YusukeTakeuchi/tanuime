@@ -254,3 +254,40 @@ import Testing
     #expect(config.binding("idle", "a") == .commit("ok"))
     #expect(config.binding("idle", "c") == nil)
 }
+
+@Test func beforeTextRange() {
+    let suffix = String(repeating: "あ", count: 62) + "🦝"
+    var reads = [NSRange]()
+    let read = beforeTextProvider(position: { 70 }) { range in
+        reads.append(range)
+        return suffix
+    }
+    #expect(read() == suffix)
+    #expect(read() == suffix)
+    #expect(reads == [NSRange(location: 6, length: 64)])
+    #expect(beforeTextProvider(position: { 0 }, substring: { _ in "unexpected" })() == "")
+    #expect(beforeTextProvider(position: { NSNotFound }, substring: { _ in suffix })() == nil)
+    #expect(beforeTextProvider(position: { 3 }, substring: { _ in "短い" })() == nil)
+}
+
+@MainActor @Test func luaBeforeText() throws {
+    let s = Session(history: History())
+    s.config = try Configuration(script: """
+    local ime = require('tanuime')
+    ime.map('*','a',function(ctx) return ime.commit(ctx.before_text or 'なし') end)
+    ime.candidates(function(ctx) return {'通常', ctx.before_text .. ctx.reading} end)
+    ime.filter(function(ctx, list)
+      if ctx.before_text == '前🦝' then return {list[2]} end
+      return list
+    end)
+    """)
+    func key() -> Binding? { s.config.binding(s.state, "a", context: s.context()) }
+    #expect(key() == .commit("なし"))
+    s.beforeText = { "前🦝" }
+    #expect(key() == .commit("前🦝"))
+    s.insert("あと", literal: true)
+    #expect(s.preview() == "前🦝あと")
+    s.cycle()
+    #expect(s.display == "前🦝あと")
+    #expect(key() == .commit("前🦝"))
+}
