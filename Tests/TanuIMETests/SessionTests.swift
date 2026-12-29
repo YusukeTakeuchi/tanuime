@@ -116,3 +116,40 @@ import Testing
     #expect(below.minX == top.minX)
     #expect(below.maxY < top.minY)
 }
+
+@Test func kanaShortcuts() {
+    #expect(JIS.kanaShortcut(40, flags: .control) == .katakana)
+    #expect(JIS.kanaShortcut(38, flags: .control) == .hiragana)
+    #expect(JIS.kanaShortcut(40, flags: [.command, .control]) == nil)
+    #expect(JIS.kanaShortcut(38, flags: []) == nil)
+}
+
+@MainActor @Test func switchKana() {
+    let s = Session(history: History())
+    s.convertKana(.katakana)
+    #expect(s.current == nil)
+    for c in "nihon" { s.insert(String(c)) }
+    s.convertKana(.katakana)
+    #expect(s.display == "ニホン")
+    #expect(!s.selectRow(0))
+    s.convertKana(.hiragana)
+    #expect(s.display == "にほん")
+    s.cycle()
+    #expect(s.current?.candidates.contains("日本") == true)
+    s.convertKana(.katakana)
+    #expect(s.finish() == "ニホン")
+}
+
+@MainActor @Test func kanaInSelectedSegment() {
+    let s = Session(history: History())
+    s.insert("にほんご", literal: true)
+    s.cycle()
+    s.move(-1, resize: true)
+    s.convertKana(.katakana)
+    s.move(1)
+    s.convertKana(.hiragana)
+    #expect(s.display == "ニホンご")
+    #expect(s.selection == NSRange(location: 3, length: 1))
+    s.cancel()
+    #expect(s.finish() == "にほんご")
+}

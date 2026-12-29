@@ -52,6 +52,8 @@ final class History {
 
 @MainActor
 final class Session {
+    enum Kana { case hiragana, katakana }
+
     struct Segment {
         let reading: String
         let candidates: [String]
@@ -61,7 +63,8 @@ final class Session {
             return start..<min(start + Self.pageSize, candidates.count)
         }
         var index = 0
-        var value: String { candidates[index] }
+        var directKana: String?
+        var value: String { directKana ?? candidates[index] }
     }
     private var input = ComposingText()
     private let history: History
@@ -105,8 +108,19 @@ final class Session {
         var seen = Set<String>()
         return Segment(reading: key, candidates: values.filter { !$0.isEmpty && seen.insert($0).inserted })
     }
+    func convertKana(_ kana: Kana) {
+        guard !display.isEmpty else { return }
+        // Defer dictionary lookup until Space. Always convert from the original reading.
+        let key = current?.reading ?? reading
+        let value = key.applyingTransform(.hiraganaToKatakana, reverse: kana == .hiragana) ?? key
+        if parts.isEmpty {
+            parts = [Segment(reading: key, candidates: [], directKana: value)]
+        } else {
+            parts[active].directKana = value
+        }
+    }
     func selectRow(_ offset: Int) -> Bool {
-        guard let page = current?.page, (0..<page.count).contains(offset) else { return false }
+        guard let current, current.directKana == nil, case let page = current.page, (0..<page.count).contains(offset) else { return false }
         parts[active].index = page.lowerBound + offset
         return true
     }
@@ -114,6 +128,10 @@ final class Session {
         guard !display.isEmpty else { return }
         guard let current else {
             parts = [segment(reading)]
+            return
+        }
+        if current.directKana != nil {
+            parts[active] = segment(current.reading)
             return
         }
         let n = current.candidates.count
@@ -139,7 +157,7 @@ final class Session {
     }
     func finish() -> String {
         let result = parts.isEmpty ? reading : display
-        for part in parts { history.learn(part.reading, part.value) }
+        for part in parts where part.directKana == nil { history.learn(part.reading, part.value) }
         input.stopComposition()
         parts = []
         active = 0

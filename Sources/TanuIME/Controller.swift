@@ -5,6 +5,15 @@ enum JIS {
     static let japanese = "com.apple.inputmethod.Japanese"
     static let roman = "com.apple.inputmethod.Roman"
 
+    static func kanaShortcut(_ code: Int, flags: NSEvent.ModifierFlags) -> Session.Kana? {
+        guard flags.intersection([.command, .option, .control, .shift]) == .control else { return nil }
+        switch code {
+        case kVK_ANSI_K: return .katakana
+        case kVK_ANSI_J: return .hiragana
+        default: return nil
+        }
+    }
+
     static func mode(_ code: Int) -> String? {
         switch code {
         case kVK_JIS_Eisu: return roman
@@ -65,12 +74,19 @@ final class Controller: IMKInputController {
             return true
         }
         guard !roman else { return false }
+        if let kana = JIS.kanaShortcut(code, flags: event.modifierFlags) {
+            guard !session.display.isEmpty else { return false }
+            session.convertKana(kana)
+            panel?.dismiss()
+            client.setMarkedText(session.display, selectionRange: session.selection, replacementRange: replacement)
+            return true
+        }
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
             commitComposition(sender)
             return false
         }
         let pending = !session.display.isEmpty
-        if session.current != nil, !shift, let chars = event.characters,
+        if session.current != nil, session.current?.directKana == nil, !shift, let chars = event.characters,
            let number = Int(chars), (1...9).contains(number) {
             if session.selectRow(number - 1) { commitComposition(sender) }
             return true
@@ -107,7 +123,7 @@ final class Controller: IMKInputController {
             }
         }
         client.setMarkedText(session.display, selectionRange: session.selection, replacementRange: replacement)
-        guard let segment = session.current else {
+        guard let segment = session.current, segment.directKana == nil else {
             panel?.dismiss()
             return true
         }
