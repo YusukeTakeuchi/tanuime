@@ -224,7 +224,10 @@ import Testing
     session.cycle()
     let learned = try #require(session.current?.candidates)
     #expect(learned.first == "キャップ")
-    #expect(learned.firstIndex(of: "GAP") == min(gap, latinGap))
+    // Literal kana has no original romaji candidate, so compare dictionary ranks without it.
+    #expect(!learned.contains("kyappu"))
+    let before = candidates.filter { $0 != "kyappu" }
+    #expect(learned.firstIndex(of: "GAP") == before.firstIndex { $0 == "GAP" || $0 == "ギャップ" })
     session.cancel()
     _ = session.finish()
 
@@ -375,5 +378,30 @@ import Testing
         let available = label.frame.width
         label.sizeToFit()
         #expect(available >= label.frame.width)
+    }
+}
+
+@MainActor @Test func originalRomaji() throws {
+    let history = History()
+    let s = Session(history: history)
+    for spelling in ["si", "shi", "nihon", "app", "watashihagakkouniiku"] {
+        for c in spelling { s.insert(String(c)) }
+        let key = s.reading
+        s.cycle()
+        let original = s.display
+        let count = s.parts.count
+        if spelling == "watashihagakkouniiku" { #expect(count > 1) }
+        let first = try #require(s.current)
+        let index = try #require(first.candidates.firstIndex(of: spelling))
+        #expect(first.page.contains(index))
+        #expect(first.candidates.filter { $0 == spelling }.count == 1)
+        s.cycle(index)
+        #expect(s.markedText.string == spelling)
+        s.cycle(-index)
+        #expect(s.display == original)
+        #expect(s.parts.count == count)
+        #expect(s.selectRow(index))
+        #expect(s.finish() == spelling)
+        #expect(history.choice(key) == nil)
     }
 }

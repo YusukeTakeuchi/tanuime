@@ -158,7 +158,24 @@ final class Session {
     private var romanTable: RomanTable?
     private var input = ComposingText()
     private let history: History
-    private(set) var parts: [Segment] = []
+    private var clauses: [Segment] = []
+    // The first clause offers the original spelling of the entire composition.
+    // Keep the other clauses intact so cycling back restores their selections.
+    var parts: [Segment] {
+        guard clauses.count > 1, let first = clauses.first, first.directKana == nil,
+              first.choices[first.index].source == "romaji" else { return clauses }
+        return [Segment(reading: reading, choices: first.choices, pageSize: first.pageSize, index: first.index)]
+    }
+
+    private var romaji: String? {
+        var spelling = ""
+        for element in input.input {
+            guard element.inputStyle != .direct, case let .character(c) = element.piece,
+                  c.isASCII, c.isLetter else { return nil }
+            spelling.append(c)
+        }
+        return spelling.isEmpty ? nil : spelling
+    }
     private(set) var active = 0
     init(history: History = .shared) { self.history = history }
     var current: Segment? { parts.isEmpty ? nil : parts[active] }
@@ -186,7 +203,7 @@ final class Session {
     }
     func cancel() {
         if parts.isEmpty { discard(); return }
-        parts = []
+        clauses = []
         active = 0
     }
     func delete() {
@@ -196,7 +213,7 @@ final class Session {
     func discard() {
         input.stopComposition()
         romanTable = nil
-        parts = []
+        clauses = []
         active = 0
     }
 
@@ -215,7 +232,7 @@ final class Session {
         return ctx
     }
 
-    private func segments(_ key: String, split: Bool = false, contextual: String? = nil) -> [Segment] {
+    private func segments(_ key: String, split: Bool = false, spelling: String? = nil, contextual: String? = nil) -> [Segment] {
         let preferred = config.history ? history.choice(key) : nil
         var words = config.words[key] ?? []
         var dynamic = config.dynamic(context(reading: key))
@@ -234,10 +251,17 @@ final class Session {
         if split, custom.isEmpty, let best {
             let clauses = engine.clauses(best, reading: key)
             if clauses.count > 1 {
-                return clauses.flatMap { segments($0.reading, contextual: $0.text) }
+                return clauses.enumerated().flatMap { index, clause in
+                    segments(clause.reading, spelling: index == 0 ? spelling : nil, contextual: clause.text)
+                }
             }
         }
-        let filtered = config.filter(custom + matches, preferred: preferred, context: context(reading: key))
+        var candidates = custom + matches
+        if let spelling {
+            let position = min(candidates.count, max(custom.count, min(4, config.pageSize - 1), 1))
+            candidates.insert(Choice(text: spelling, source: "romaji", learn: false), at: position)
+        }
+        let filtered = config.filter(candidates, preferred: preferred, context: context(reading: key))
         var seen = Set<String>()
         var choices = filtered.filter { seen.insert($0.text).inserted }
         if choices.isEmpty { choices = [Choice(text: key, source: "kana")] }
@@ -246,17 +270,18 @@ final class Session {
     func convertKana(_ kana: Kana) {
         guard !display.isEmpty else { return }
         // Defer dictionary lookup until Space. Always convert from the original reading.
+        if parts.count != clauses.count { clauses = [] }
         let key = current?.reading ?? reading
         let value = key.applyingTransform(.hiraganaToKatakana, reverse: kana == .hiragana) ?? key
         if parts.isEmpty {
-            parts = [Segment(reading: key, choices: [], pageSize: config.pageSize, directKana: value)]
+            clauses = [Segment(reading: key, choices: [], pageSize: config.pageSize, directKana: value)]
         } else {
-            parts[active].directKana = value
+            clauses[active].directKana = value
         }
     }
     func selectRow(_ offset: Int) -> Bool {
         guard let current, current.directKana == nil, case let page = current.page, (0..<page.count).contains(offset) else { return false }
-        parts[active].index = page.lowerBound + offset
+        clauses[active].index = page.lowerBound + offset
         return true
     }
     var canPreview: Bool { config.preview && state == "composing" }
@@ -264,27 +289,28 @@ final class Session {
     // Keep preview candidates out of parts so finish() commits only the reading.
     func preview() -> String? {
         guard canPreview else { return nil }
-        return segments(reading, split: true).map(\.value).joined()
+        return segments(reading, split: true, spelling: romaji).map(\.value).joined()
     }
 
     func cycle(_ delta: Int = 1) {
         guard !display.isEmpty else { return }
         guard let current else {
-            parts = segments(reading, split: true)
+            clauses = segments(reading, split: true, spelling: romaji)
             return
         }
         if current.directKana != nil {
-            parts.replaceSubrange(active...active, with: segments(current.reading, split: current.choices.isEmpty))
+            clauses.replaceSubrange(active...active, with: segments(current.reading, split: current.choices.isEmpty, spelling: active == 0 ? romaji : nil))
             return
         }
         let n = current.choices.count
-        parts[active].index = (current.index + n + delta) % n
+        clauses[active].index = (current.index + n + delta) % n
     }
     func move(_ delta: Int, resize: Bool = false) {
         guard let current else {
             _ = input.moveCursorFromCursorPosition(count: delta)
             return
         }
+        if parts.count != clauses.count { return }
         if !resize {
             active = (active + parts.count + delta) % parts.count
             return
@@ -294,9 +320,9 @@ final class Session {
         let joined = parts[active..<end].map(\.reading).joined()
         let size = current.reading.count + delta
         guard (1...joined.count).contains(size) else { return }
-        var replacement = segments(String(joined.prefix(size)))
+        var replacement = segments(String(joined.prefix(size)), spelling: active == 0 ? romaji : nil)
         if size < joined.count { replacement += segments(String(joined.dropFirst(size))) }
-        parts.replaceSubrange(active..<end, with: replacement)
+        clauses.replaceSubrange(active..<end, with: replacement)
     }
     func finish() -> String {
         let result = parts.isEmpty ? reading : display
