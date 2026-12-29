@@ -5,6 +5,11 @@ enum JIS {
     static let japanese = "com.apple.inputmethod.Japanese"
     static let roman = "com.apple.inputmethod.Roman"
 
+    static func letter(_ text: String, shifted: Bool) -> String? {
+        guard text.count == 1, let c = text.first, c.isASCII && c.isLetter else { return nil }
+        return shifted ? text.uppercased() : text.lowercased()
+    }
+
     static func kanaShortcut(_ code: Int, flags: NSEvent.ModifierFlags) -> Session.Kana? {
         guard flags.intersection([.command, .option, .control, .shift]) == .control else { return nil }
         switch code {
@@ -115,8 +120,13 @@ final class Controller: IMKInputController {
             let chars = event.characters ?? ""
             if let symbol = JIS.symbol(code, shifted: shift, characters: chars) {
                 session.insert(symbol, literal: true)
-            } else if chars.count == 1, let c = chars.first, c.isASCII && c.isLetter {
-                session.insert(chars.lowercased())
+            } else if let letter = JIS.letter(chars, shifted: shift) {
+                if shift {
+                    commitComposition(sender)
+                    client.insertText(letter, replacementRange: replacement)
+                    return true
+                }
+                session.insert(letter)
             } else {
                 commitComposition(sender)
                 return false

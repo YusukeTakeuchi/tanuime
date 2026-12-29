@@ -235,3 +235,15 @@ import Testing
     defaults.set(true, forKey: "SaveHistory")
     #expect(History(store: defaults).choice("はし") == "箸")
 }
+
+@Test func shiftedLetters() {
+    for c in "abcdefghijklmnopqrstuvwxyz" {
+        let key = String(c)
+        #expect(JIS.letter(key, shifted: true) == key.uppercased())
+        #expect(JIS.letter(key.uppercased(), shifted: true) == key.uppercased())
+        #expect(JIS.letter(key, shifted: false) == key)
+    }
+    for other in [" ", "!", "1", "あ", "AB", ""] {
+        #expect(JIS.letter(other, shifted: true) == nil)
+    }
+}
