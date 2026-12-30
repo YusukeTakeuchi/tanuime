@@ -18,7 +18,7 @@ final class DictionaryEngine {
         textReplacer: .empty, specialCandidateProviders: [],
         metadata: nil)
 
-    func lookup(_ reading: String, preferred: String?, contextual: String? = nil) -> (choices: [Choice], best: Candidate?) {
+    func lookup(_ reading: String, preferred: [History.Entry] = [], contextual: String? = nil) -> (choices: [Choice], best: Candidate?) {
         var text = ComposingText()
         text.insertAtCursorPosition(reading, inputStyle: .direct)
         func fullMatches(typoCorrection: Bool) -> [Candidate] {
@@ -64,11 +64,14 @@ final class DictionaryEngine {
             exact.insert(choice, at: 1)
         }
         // Never promote a correction above a matching reading.
-        if let preferred {
-            if let i = exact.firstIndex(where: { $0.text == preferred }) {
+        for entry in preferred.reversed() {
+            if let i = exact.firstIndex(where: { $0.text == entry.text }) {
                 exact.insert(exact.remove(at: i), at: 0)
+            } else if entry.compound {
+                exact.insert(Choice(text: entry.text, source: "dictionary"), at: 0)
             } else {
-                corrected.insert(Choice(text: preferred, source: "correction"), at: 0)
+                corrected.removeAll { $0.text == entry.text }
+                corrected.insert(Choice(text: entry.text, source: "correction"), at: 0)
             }
         }
         return ((exact + corrected).filter { !$0.text.isEmpty }, best)
@@ -120,6 +123,15 @@ final class DictionaryEngine {
 }
 
 final class History {
+    struct Entry {
+        let text: String
+        let compound: Bool
+    }
+    private struct Group {
+        let reading: String
+        var values: [Entry]
+    }
+    private static let perReadingLimit = 5
     private let store: UserDefaults?
     static let defaultLimit = 512
     private var save = true
@@ -141,22 +153,51 @@ final class History {
         if entries.count > limit { entries.removeSubrange(limit...) }
     }
 
-    private func load() -> [[String]] {
+    // Keep the existing row format. Both readings and their values are newest first.
+    private func load() -> [Group] {
         guard save else { return [] }
         let saved = store?.array(forKey: "Choices") as? [[String]] ?? []
-        return Array(saved.lazy.filter { $0.count == 2 || ($0.count == 3 && $0[2] == "compound") }.prefix(limit))
+        var groups = [Group]()
+        var indices = [String: Int]()
+        for row in saved where row.count == 2 || (row.count == 3 && row[2] == "compound") {
+            let key = row[0]
+            if indices[key] == nil, groups.count < limit {
+                indices[key] = groups.count
+                groups.append(Group(reading: key, values: []))
+            }
+            guard let i = indices[key], groups[i].values.count < Self.perReadingLimit,
+                  !groups[i].values.contains(where: { $0.text == row[1] }) else { continue }
+            groups[i].values.append(Entry(text: row[1], compound: row.count == 3))
+        }
+        return groups
     }
-    func choice(_ key: String) -> String? { entries.first { $0[0] == key }?[1] }
-    func compound(_ key: String) -> String? {
-        entries.first { $0[0] == key && $0.count == 3 }?[1]
+
+    func choices(_ key: String) -> [Entry] {
+        entries.first { $0.reading == key }?.values ?? []
     }
+    func choice(_ key: String) -> String? { choices(key).first?.text }
+
     func learn(_ key: String, _ value: String, compound: Bool = false) {
         guard key.count <= 32, key != value else { return }
-        let keepWhole = compound || self.compound(key) == value
-        entries.removeAll { $0[0] == key }
-        entries.insert(keepWhole ? [key, value, "compound"] : [key, value], at: 0)
+        var group = Group(reading: key, values: [])
+        if let i = entries.firstIndex(where: { $0.reading == key }) {
+            group = entries.remove(at: i)
+        }
+        var keepWhole = compound
+        if let i = group.values.firstIndex(where: { $0.text == value }) {
+            let previous = group.values.remove(at: i)
+            keepWhole = keepWhole || previous.compound
+        }
+        group.values.insert(Entry(text: value, compound: keepWhole), at: 0)
+        if group.values.count > Self.perReadingLimit { group.values.removeLast() }
+        entries.insert(group, at: 0)
         trim()
-        if save { store?.set(entries, forKey: "Choices") }
+        if save, let store {
+            let rows = entries.flatMap { group in
+                group.values.map { $0.compound ? [group.reading, $0.text, "compound"] : [group.reading, $0.text] }
+            }
+            store.set(rows, forKey: "Choices")
+        }
     }
 }
 
@@ -274,24 +315,24 @@ final class Session {
     }
 
     private func segments(_ key: String, split: Bool = false, spelling: String? = nil, contextual: String? = nil) -> [Segment] {
-        let preferred = config.history ? history.choice(key) : nil
+        let learned = config.history ? history.choices(key) : []
         var words = config.words[key] ?? []
         var dynamic = config.dynamic(context(reading: key))
-        for i in dynamic.indices where dynamic[i].learn && dynamic[i].text == preferred {
-            dynamic.insert(dynamic.remove(at: i), at: 0)
-            break
-        }
-        if let i = words.firstIndex(where: { $0.text == preferred }) {
-            words.insert(words.remove(at: i), at: 0)
+        for entry in learned.reversed() {
+            if let i = dynamic.firstIndex(where: { $0.learn && $0.text == entry.text }) {
+                dynamic.insert(dynamic.remove(at: i), at: 0)
+            }
+            if let i = words.firstIndex(where: { $0.text == entry.text }) {
+                words.insert(words.remove(at: i), at: 0)
+            }
         }
         let custom = dynamic + words
+        let preferred = learned.filter { entry in !custom.contains { $0.text == entry.text } }
         let engine = DictionaryEngine.shared
-        let compound = config.history ? history.compound(key) : nil
-        let (matches, best) = engine.lookup(key, preferred: custom.contains { $0.text == preferred } ? nil : preferred,
-                                            contextual: compound ?? contextual)
+        let (matches, best) = engine.lookup(key, preferred: preferred, contextual: contextual)
         // Splitting the dictionary's best result would discard the learned selection.
         // Corrections stay below exact matches and must not suppress splitting.
-        let learnedMatch = preferred != nil && matches.first?.text == preferred
+        let learnedMatch = preferred.contains { $0.text == matches.first?.text }
         let pins = config.pins[key] ?? []
         if split, !learnedMatch, custom.isEmpty, pins.isEmpty, let best {
             let clauses = engine.clauses(best, reading: key)
@@ -306,7 +347,7 @@ final class Session {
             let position = min(candidates.count, max(custom.count, min(4, config.pageSize - 1), 1))
             candidates.insert(Choice(text: spelling, source: "romaji", learn: false), at: position)
         }
-        let filtered = config.filter(candidates, preferred: preferred, context: context(reading: key))
+        let filtered = config.filter(candidates, preferred: learned.first?.text, context: context(reading: key))
         var seen = Set<String>()
         var choices = filtered.filter { seen.insert($0.text).inserted }
         if !pins.isEmpty {

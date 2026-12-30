@@ -254,7 +254,7 @@ import Testing
 }
 
 @MainActor @Test func matchReadingAcrossWords() throws {
-    let values = DictionaryEngine.shared.lookup("はしをわたる", preferred: nil).choices.map(\.text)
+    let values = DictionaryEngine.shared.lookup("はしをわたる").choices.map(\.text)
     let bridge = try #require(values.firstIndex(of: "橋を渡る"))
     let corrected = try #require(values.firstIndex(of: "恥を渡る"))
     #expect(bridge < corrected)
@@ -330,7 +330,7 @@ import Testing
         #expect(settings.current.historyLimit == 2)
     }
     history.learn("かき", "柿")
-    #expect(defaults.array(forKey: "Choices") as? [[String]] == [["かき", "柿"], ["はし", "橋"]])
+    #expect(defaults.array(forKey: "Choices") as? [[String]] == [["かき", "柿"], ["はし", "橋"], ["はし", "箸"]])
     try reload("save_history=false, history_limit=1")
     history.learn("あめ", "飴")
     history.learn("かみ", "神")
@@ -515,7 +515,7 @@ import Testing
     #expect(next.preview() == "ピン" + suffix)
     next.cycle()
     #expect(next.finish() == "ピン" + suffix)
-    #expect(history.compound("ぴんどめ") == "ピン" + suffix)
+    #expect(history.choices("ぴんどめ").first?.compound == true)
     next.config.history = false
     next.insert("ぴんどめ", literal: true)
     #expect(next.preview() == initial)
@@ -543,4 +543,59 @@ import Testing
     session.cycle()
     #expect(session.parts.map(\.reading) == ["そとでた"])
     #expect(session.finish() == "外出た")
+}
+
+@Test func historyEvictsLeastRecentlyCommittedValues() throws {
+    let name = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    defaults.set([["こう", "校"], ["こう", "甲", "compound"]], forKey: "Choices")
+    let history = History(store: defaults)
+    history.configure(save: true, limit: 2)
+    history.learn("はし", "橋")
+    for text in ["工", "公", "高", "甲", "港"] { history.learn("こう", text) }
+    let restored = History(store: defaults)
+    restored.configure(save: true, limit: 2)
+    #expect(restored.choices("こう").map(\.text) == ["港", "甲", "高", "公", "工"])
+    #expect(restored.choices("こう").map(\.compound) == [false, true, false, false, false])
+    #expect(restored.choice("はし") == "橋")
+    restored.learn("かみ", "紙")
+    #expect(restored.choice("はし") == nil)
+    #expect(restored.choices("こう").count == 5)
+}
+
+@MainActor @Test func recentCandidatesFollowCommits() throws {
+    let history = History()
+    let session = Session(history: history)
+    for text in ["橋", "箸", "橋"] {
+        session.insert("はし", literal: true)
+        session.cycle()
+        let index = try #require(session.current?.candidates.firstIndex(of: text))
+        session.cycle(index)
+        #expect(session.finish() == text)
+    }
+    session.insert("はし", literal: true)
+    #expect(session.preview() == "橋")
+    session.cycle()
+    #expect(session.current?.candidates.prefix(2).elementsEqual(["橋", "箸"]) == true)
+    session.cycle()
+    session.cancel()
+    #expect(history.choices("はし").map(\.text) == ["橋", "箸"])
+    #expect(session.preview() == "橋")
+}
+
+@MainActor @Test func compoundAlternativesRemainSelectable() throws {
+    let history = History()
+    history.learn("ぴんどめ", "ピン留め", compound: true)
+    history.learn("ぴんどめ", "ピン止め", compound: true)
+    let session = Session(history: history)
+    session.insert("ぴんどめ", literal: true)
+    session.cycle()
+    let part = try #require(session.current)
+    #expect(Array(part.candidates.prefix(2)) == ["ピン止め", "ピン留め"])
+    session.cycle()
+    #expect(session.finish() == "ピン留め")
+    session.insert("ぴんどめ", literal: true)
+    session.cycle()
+    #expect(session.current?.candidates.prefix(2).elementsEqual(["ピン留め", "ピン止め"]) == true)
 }
