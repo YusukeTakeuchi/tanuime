@@ -144,13 +144,17 @@ final class History {
     private func load() -> [[String]] {
         guard save else { return [] }
         let saved = store?.array(forKey: "Choices") as? [[String]] ?? []
-        return Array(saved.lazy.filter { $0.count == 2 }.prefix(limit))
+        return Array(saved.lazy.filter { $0.count == 2 || ($0.count == 3 && $0[2] == "compound") }.prefix(limit))
     }
-    func choice(_ key: String) -> String? { entries.first { $0[0] == key }?.last }
-    func learn(_ key: String, _ value: String) {
+    func choice(_ key: String) -> String? { entries.first { $0[0] == key }?[1] }
+    func compound(_ key: String) -> String? {
+        entries.first { $0[0] == key && $0.count == 3 }?[1]
+    }
+    func learn(_ key: String, _ value: String, compound: Bool = false) {
         guard key.count <= 32, key != value else { return }
+        let keepWhole = compound || self.compound(key) == value
         entries.removeAll { $0[0] == key }
-        entries.insert([key, value], at: 0)
+        entries.insert(keepWhole ? [key, value, "compound"] : [key, value], at: 0)
         trim()
         if save { store?.set(entries, forKey: "Choices") }
     }
@@ -191,6 +195,7 @@ final class Session {
     private var romanTable: RomanTable?
     private var input = ComposingText()
     private let history: History
+    private var resized = false
     private var clauses: [Segment] = []
     // The first clause offers the original spelling of the entire composition.
     // Keep the other clauses intact so cycling back restores their selections.
@@ -237,6 +242,7 @@ final class Session {
     func cancel() {
         if parts.isEmpty { discard(); return }
         clauses = []
+        resized = false
         active = 0
     }
     func delete() {
@@ -247,6 +253,7 @@ final class Session {
         input.stopComposition()
         romanTable = nil
         clauses = []
+        resized = false
         active = 0
     }
 
@@ -279,11 +286,12 @@ final class Session {
         }
         let custom = dynamic + words
         let engine = DictionaryEngine.shared
+        let compound = config.history ? history.compound(key) : nil
         let (matches, best) = engine.lookup(key, preferred: custom.contains { $0.text == preferred } ? nil : preferred,
-                                            contextual: contextual)
+                                            contextual: compound ?? contextual)
         // Keep whole-reading user entries intact. Manual boundary edits also stay intact.
         let pins = config.pins[key] ?? []
-        if split, custom.isEmpty, pins.isEmpty, let best {
+        if split, compound == nil, custom.isEmpty, pins.isEmpty, let best {
             let clauses = engine.clauses(best, reading: key)
             if clauses.count > 1 {
                 return clauses.enumerated().flatMap { index, clause in
@@ -371,12 +379,18 @@ final class Session {
         guard (1...joined.count).contains(size) else { return }
         var replacement = segments(String(joined.prefix(size)), spelling: active == 0 ? romaji : nil)
         if size < joined.count { replacement += segments(String(joined.dropFirst(size))) }
+        resized = true
         clauses.replaceSubrange(active..<end, with: replacement)
     }
     func finish() -> String {
         let result = parts.isEmpty ? reading : display
-        for part in parts where config.history && part.directKana == nil && part.choices[part.index].learn {
-            history.learn(part.reading, part.value)
+        if config.history {
+            let learnable = parts.filter { $0.directKana == nil && $0.choices[$0.index].learn }
+            for part in learnable { history.learn(part.reading, part.value) }
+            // Preserve deliberate boundary edits without memorizing automatic sentence splits.
+            if resized, parts.count > 1, learnable.count == parts.count {
+                history.learn(reading, result, compound: true)
+            }
         }
         discard()
         return result

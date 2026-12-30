@@ -488,3 +488,35 @@ import Testing
         #expect(history.choice(key) == nil)
     }
 }
+
+@MainActor @Test(arguments: ["止め", "留め"]) func resizedCompoundHistory(suffix: String) throws {
+    let name = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let session = Session(history: History(store: defaults))
+    for c in "pindome" { session.insert(String(c)) }
+    let initial = session.preview()
+    #expect(initial != "ピン" + suffix)
+    #expect(session.finish() == "ぴんどめ")
+    for c in "pindome" { session.insert(String(c)) }
+    session.cycle()
+    session.move(-1, resize: true)
+    session.move(-1, resize: true)
+    #expect(session.parts.map(\.reading) == ["ぴん", "どめ"])
+    session.move(1)
+    let index = try #require(session.current?.candidates.firstIndex(of: suffix))
+    session.cycle(index)
+    #expect(session.finish() == "ピン" + suffix)
+    let history = History(store: defaults)
+    #expect(history.choice("ぴんどめ") == "ピン" + suffix)
+    #expect(history.choice("どめ") == suffix)
+    let next = Session(history: history)
+    next.insert("ぴんどめ", literal: true)
+    #expect(next.preview() == "ピン" + suffix)
+    next.cycle()
+    #expect(next.finish() == "ピン" + suffix)
+    #expect(history.compound("ぴんどめ") == "ピン" + suffix)
+    next.config.history = false
+    next.insert("ぴんどめ", literal: true)
+    #expect(next.preview() == initial)
+}
