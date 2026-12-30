@@ -40,6 +40,7 @@ struct Configuration {
     var symbols = [String: String]()
     var words = [String: [Choice]]()
     private(set) var pins = [String: [(rank: Int, text: String)]]()
+    private(set) var demotions = [String: Set<String>]()
     var bindings = [String: [String: Binding]]()
 
     init() {}
@@ -77,6 +78,8 @@ struct Configuration {
                 guard key.count == 1 else { throw ConfigError.invalid }
                 symbols[key] = row[2]
             case "word": words[key, default: []].append(Choice(text: row[2], source: "user"))
+            case "demote":
+                guard demotions[key, default: []].insert(row[2]).inserted else { throw ConfigError.invalid }
             case "pin":
                 guard let rank = Int(row[3]), rank > 0,
                       pins[key]?.contains(where: { $0.rank == rank || $0.text == row[2] }) != true
@@ -96,6 +99,9 @@ struct Configuration {
                 bindings[key, default: [:]][row[2].lowercased()] = binding
             default: throw ConfigError.invalid
             }
+        }
+        for (key, texts) in demotions {
+            if pins[key]?.contains(where: { texts.contains($0.text) }) == true { throw ConfigError.invalid }
         }
         pins = pins.mapValues { $0.sorted { $0.rank < $1.rank } }
         if !rules.isEmpty { romanTable = RomanTable(rules) }

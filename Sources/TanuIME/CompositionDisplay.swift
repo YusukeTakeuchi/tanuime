@@ -21,7 +21,13 @@ extension Session {
 }
 
 extension Choice {
-    var panelText: String { pinned ? text + "  📌" : text }
+    var panelText: String {
+        switch placement {
+        case .normal: text
+        case .pinned: text + "  📌"
+        case .demoted: text + "  ↓"
+        }
+    }
 
     var displayAnnotation: String? {
         if !text.isEmpty {

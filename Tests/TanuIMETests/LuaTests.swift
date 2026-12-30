@@ -371,3 +371,56 @@ import Testing
         }
     }
 }
+
+@MainActor @Test func demotionSurvivesLearning() throws {
+    let history = History()
+    let s = Session(history: history)
+    s.config = try Configuration(script: """
+    local ime = require("tanuime")
+    ime.word("しよう", "使用")
+    ime.word("しよう", "仕様")
+    ime.demote("しよう", "使用")
+    """)
+    s.insert("しよう", literal: true)
+    #expect(s.preview() == "仕様")
+    #expect(s.finish() == "しよう")
+    for _ in 0..<2 {
+        s.insert("しよう", literal: true)
+        #expect(s.preview() == "仕様")
+        s.cycle()
+        #expect(s.markedText.string == "仕様")
+        let part = try #require(s.current)
+        #expect(part.choices.last?.panelText == "使用  ↓")
+        #expect(part.candidates.filter { $0 == "使用" }.count == 1)
+        s.cycle(-1)
+        #expect(s.markedText.string == "使用")
+        #expect(s.finish() == "使用")
+        #expect(history.choice("しよう") == "使用")
+    }
+}
+
+@MainActor @Test func demotionPreservesFilterOrderAndPinRank() throws {
+    let s = Session(history: History())
+    s.config = try Configuration(script: """
+    local ime = require("tanuime")
+    ime.candidates(function() return {"A", "B", "C", "D", "E"} end)
+    ime.demote("あ", "A")
+    ime.demote("あ", "C")
+    ime.demote("あ", "E")
+    ime.pin("あ", "P", 3)
+    ime.filter(function(ctx, list) return {list[3], list[4], list[1], list[2]} end)
+    """)
+    s.insert("あ", literal: true)
+    s.cycle()
+    #expect(s.current?.candidates == ["D", "B", "P", "C", "A"])
+}
+
+@MainActor @Test func conflictingDemotions() {
+    let pin = "ime.pin('あ','A')"
+    let demote = "ime.demote('あ','A')"
+    for rules in [[pin, demote], [demote, pin], [demote, demote]] {
+        #expect(throws: (any Error).self) {
+            try Configuration(script: "local ime=require('tanuime'); " + rules.joined(separator: "; "))
+        }
+    }
+}

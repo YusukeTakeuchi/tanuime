@@ -64,6 +64,7 @@ function ime.import_dictionary(path, options)
   add("dictionary", path, options.format or "auto", options.encoding or "auto")
 end
 function ime.word(reading,text) add("word",reading,text) end
+function ime.demote(reading,text) add("demote",reading,text) end
 function ime.pin(reading,text,rank)
   if rank == nil then rank = 1 end
   assert(numberType(rank) == "integer" and rank >= 1)
