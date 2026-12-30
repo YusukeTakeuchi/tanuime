@@ -39,6 +39,7 @@ struct Configuration {
     var preview = true
     var symbols = [String: String]()
     var words = [String: [Choice]]()
+    private(set) var pins = [String: [(rank: Int, text: String)]]()
     var bindings = [String: [String: Binding]]()
 
     init() {}
@@ -76,6 +77,11 @@ struct Configuration {
                 guard key.count == 1 else { throw ConfigError.invalid }
                 symbols[key] = row[2]
             case "word": words[key, default: []].append(Choice(text: row[2], source: "user"))
+            case "pin":
+                guard let rank = Int(row[3]), rank > 0,
+                      pins[key]?.contains(where: { $0.rank == rank || $0.text == row[2] }) != true
+                else { throw ConfigError.invalid }
+                pins[key, default: []].append((rank, row[2]))
             case "dictionary":
                 try importer.load(path: key, format: row[2], encoding: row[3], into: &words)
             case "notify": Notice.show(key)
@@ -91,6 +97,7 @@ struct Configuration {
             default: throw ConfigError.invalid
             }
         }
+        pins = pins.mapValues { $0.sorted { $0.rank < $1.rank } }
         if !rules.isEmpty { romanTable = RomanTable(rules) }
     }
 

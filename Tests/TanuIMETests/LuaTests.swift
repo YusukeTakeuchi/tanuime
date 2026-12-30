@@ -311,3 +311,63 @@ import Testing
     #expect(LuaRuntime.copyClipboard("", to: &byte, capacity: 1) == 0)
     #expect(LuaRuntime.copyClipboard("あ", to: &byte, capacity: 1) == -1)
 }
+
+@MainActor @Test func pinnedRanksOverrideHistory() throws {
+    let history = History()
+    let s = Session(history: history)
+    s.config = try Configuration(script: """
+    local ime = require("tanuime")
+    ime.setup{page_size=2}
+    ime.pin("しよう", "試用", 3)
+    ime.pin("しよう", "仕様")
+    ime.pin("しよう", "使用", 2)
+    ime.word("しよう", "私用")
+    ime.word("しよう", "仕様")
+    """)
+    for _ in 0..<3 {
+        s.insert("しよう", literal: true)
+        #expect(s.preview() == "仕様")
+        s.cycle()
+        let part = try #require(s.current)
+        #expect(Array(part.candidates.prefix(4)) == ["仕様", "使用", "試用", "私用"])
+        #expect(part.candidates.filter { $0 == "仕様" }.count == 1)
+        #expect(Array(part.choices.prefix(4).map(\.panelText)) == ["仕様  📌", "使用  📌", "試用  📌", "私用"])
+        s.cycle(2)
+        #expect(s.selectRow(1))
+        #expect(s.finish() == "私用")
+        #expect(history.choice("しよう") == "私用")
+    }
+    s.insert("しよう", literal: true)
+    s.cycle()
+    #expect(s.markedText.string == "仕様")
+    #expect(s.finish() == "仕様")
+}
+
+@MainActor @Test func sparsePinsAfterFiltering() throws {
+    let s = Session(history: History())
+    s.config = try Configuration(script: """
+    local ime = require("tanuime")
+    ime.pin("はしをわたる", "独自の表記", 99)
+    ime.pin("はしをわたる", "123", 2)
+    ime.candidates(function() return {"A", "B"} end)
+    ime.filter(function(ctx, list) return {list[2], list[1]} end)
+    """)
+    s.insert("はしをわたる", literal: true)
+    s.cycle()
+    let part = try #require(s.current)
+    #expect(part.candidates == ["B", "123", "A", "独自の表記"])
+    #expect(part.choices[1].displayAnnotation == "半角")
+}
+
+@MainActor @Test func invalidPins() {
+    for rank in ["0", "-1", "1.5", "false", "'1'"] {
+        #expect(throws: (any Error).self) {
+            try Configuration(script: "require('tanuime').pin('しよう','仕様',\(rank))")
+        }
+    }
+    for conflict in ["'使用',1", "'仕様',2"] {
+        #expect(throws: (any Error).self) {
+            try Configuration(script: "local ime=require('tanuime'); ime.pin('しよう','仕様'); ime.pin('しよう',\(conflict))")
+        }
+    }
+}

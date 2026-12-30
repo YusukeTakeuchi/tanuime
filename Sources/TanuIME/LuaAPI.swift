@@ -64,6 +64,11 @@ function ime.import_dictionary(path, options)
   add("dictionary", path, options.format or "auto", options.encoding or "auto")
 end
 function ime.word(reading,text) add("word",reading,text) end
+function ime.pin(reading,text,rank)
+  if rank == nil then rank = 1 end
+  assert(numberType(rank) == "integer" and rank >= 1)
+  add("pin",reading,text,tostring(rank))
+end
 
 function ime.set_timeout(options)
   assert(type(options) == "table" and next(options) ~= nil)

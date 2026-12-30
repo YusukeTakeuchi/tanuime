@@ -161,6 +161,7 @@ struct Choice {
     let source: String
     var learn = true
     var annotation: String?
+    var pinned = false
 }
 
 @MainActor
@@ -281,7 +282,8 @@ final class Session {
         let (matches, best) = engine.lookup(key, preferred: custom.contains { $0.text == preferred } ? nil : preferred,
                                             contextual: contextual)
         // Keep whole-reading user entries intact. Manual boundary edits also stay intact.
-        if split, custom.isEmpty, let best {
+        let pins = config.pins[key] ?? []
+        if split, custom.isEmpty, pins.isEmpty, let best {
             let clauses = engine.clauses(best, reading: key)
             if clauses.count > 1 {
                 return clauses.enumerated().flatMap { index, clause in
@@ -297,6 +299,20 @@ final class Session {
         let filtered = config.filter(candidates, preferred: preferred, context: context(reading: key))
         var seen = Set<String>()
         var choices = filtered.filter { seen.insert($0.text).inserted }
+        if !pins.isEmpty {
+            // Reserve all pinned texts before placing any of them, including sparse ranks.
+            let texts = Set(pins.map(\.text))
+            var existing = [String: Choice]()
+            for choice in choices + candidates where texts.contains(choice.text) && existing[choice.text] == nil {
+                existing[choice.text] = choice
+            }
+            choices.removeAll { texts.contains($0.text) }
+            for pin in pins {
+                var choice = existing[pin.text] ?? Choice(text: pin.text, source: "user")
+                choice.pinned = true
+                choices.insert(choice, at: min(pin.rank - 1, choices.count))
+            }
+        }
         if choices.isEmpty { choices = [Choice(text: key, source: "kana")] }
         return [Segment(reading: key, choices: choices, pageSize: config.pageSize)]
     }

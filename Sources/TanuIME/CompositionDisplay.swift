@@ -21,6 +21,8 @@ extension Session {
 }
 
 extension Choice {
+    var panelText: String { pinned ? text + "  📌" : text }
+
     var displayAnnotation: String? {
         if !text.isEmpty {
             if text.allSatisfy({ $0.isASCII && $0.isNumber }) { return annotation ?? "半角" }
