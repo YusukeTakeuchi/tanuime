@@ -140,6 +140,25 @@ end)
 
 候補生成は文節ごとに行い、動的候補をユーザー辞書より先に表示します。動的候補は `learn=true` の場合だけ学習します。
 
+### クリップボードのテキストを読む
+
+`ime.clipboard()` は呼び出した時点の macOS のクリップボードからテキストを読み取ります。テキストがない場合、読み取りに失敗した場合、UTF-8 で 256 KiB を超える場合は `nil` を返します。空文字列は `""` のまま返します。クリップボードの内容は変更しません。
+
+次の例では、未入力時に Control + Option + V を押すと、コピーした URL を Markdown のリンクとして入力します。`ime.commit` に渡せる文字列は UTF-8 で最大 4 KiB です。
+
+```lua
+local ime = require("tanuime")
+ime.map("idle", "<C-A-v>", function()
+  local url = ime.clipboard()
+  if url and url:match("^https?://[^%s<>]+$") then
+    local link = "[リンク](<" .. url .. ">)"
+    if #link <= 4096 then return ime.commit(link) end
+  end
+end)
+```
+
+クリップボードには機密情報が含まれることがあります。候補生成やフィルターはプレビュー時にも実行されるため、必要なキー操作の中でだけ読み取ることをおすすめします。
+
 ## コールバックに渡される `ctx`
 
 `ime.map`、`ime.candidates`、`ime.filter` のコールバックは、第 1 引数に入力状態を表す Lua テーブル `ctx` を受け取ります。

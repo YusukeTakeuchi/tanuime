@@ -1,6 +1,8 @@
 #include <stddef.h>
 typedef struct Runtime Runtime;
-Runtime *runtime_new(void);
+// Return the UTF-8 byte count, or -1 if unavailable or too large.
+typedef ptrdiff_t (*ClipboardReader)(unsigned char *buffer, size_t capacity);
+Runtime *runtime_new(ClipboardReader reader);
 void runtime_free(Runtime *vm);
 int runtime_load(Runtime *vm, const char *api, const char *script, size_t size, const char *directory);
 size_t runtime_count(Runtime *vm);

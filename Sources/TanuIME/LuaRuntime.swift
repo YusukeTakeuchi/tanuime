@@ -6,8 +6,19 @@ enum ConfigError: Error { case invalid }
 final class LuaRuntime {
     private let vm: OpaquePointer
 
-    init(_ script: String, directory: URL) throws {
-        guard script.utf8.count <= 262144, let pointer = runtime_new() else { throw ConfigError.invalid }
+    static func copyClipboard(_ text: String?, to buffer: UnsafeMutablePointer<UInt8>?, capacity: Int) -> Int {
+        guard var text, let buffer else { return -1 }
+        return text.withUTF8 { bytes in
+            guard bytes.count <= capacity else { return -1 }
+            if let base = bytes.baseAddress { buffer.update(from: base, count: bytes.count) }
+            return bytes.count
+        }
+    }
+
+    init(_ script: String, directory: URL, clipboard: ClipboardReader = { buffer, capacity in
+        LuaRuntime.copyClipboard(NSPasteboard.general.string(forType: .string), to: buffer, capacity: capacity)
+    }) throws {
+        guard script.utf8.count <= 262144, let pointer = runtime_new(clipboard) else { throw ConfigError.invalid }
         guard runtime_load(pointer, luaAPI, script, script.utf8.count, directory.path) == 0 else {
             runtime_free(pointer)
             throw ConfigError.invalid

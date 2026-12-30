@@ -1,5 +1,5 @@
 let luaAPI = #"""
-local script, date_string, set_timeout, directory = ...
+local script, date_string, set_timeout, directory, clipboard = ...
 local ime, rows = {}, {}
 local callbacks, providers, filters = {}, {}, {}
 local loading, notified = true, false
@@ -54,6 +54,7 @@ function ime.notify(message)
   notified = true
 end
 ime.date = date_string
+ime.clipboard = clipboard
 function ime.unmap(state,key) add("map",state,key,"pass") end
 function ime.romaji(sequence,text) add("romaji",sequence,text) end
 function ime.symbol(key,text) add("symbol",key,text) end

@@ -7,6 +7,7 @@
 
 struct Runtime {
     lua_State *L;
+    ClipboardReader read_clipboard;
     size_t used;
     bool loading;
     uint64_t callback_ms;
@@ -44,12 +45,13 @@ void tanu_check_search(lua_State *L) {
         luaL_error(L, "search timeout");
 }
 
-Runtime *runtime_new(void) {
+Runtime *runtime_new(ClipboardReader reader) {
     Runtime *vm = calloc(1, sizeof(Runtime));
     if (vm && !(vm->L = lua_newstate(allocate, vm))) {
         free(vm);
         return NULL;
     }
+    if (vm) vm->read_clipboard = reader;
     return vm;
 }
 
@@ -93,6 +95,23 @@ static int date_string(lua_State *L) {
     return 1;
 }
 
+static int clipboard(lua_State *L) {
+    void *ud;
+    lua_getallocf(L, &ud);
+    Runtime *vm = ud;
+    const size_t capacity = 256 * 1024;
+    luaL_Buffer buffer;
+    char *bytes = luaL_buffinitsize(L, &buffer, capacity);
+    ptrdiff_t size = vm->read_clipboard((unsigned char *)bytes, capacity);
+    if (size < 0 || (size_t)size > capacity) {
+        luaL_pushresultsize(&buffer, 0);
+        lua_pushnil(L);
+    } else {
+        luaL_pushresultsize(&buffer, size);
+    }
+    return 1;
+}
+
 static int initialize(lua_State *L) {
     luaL_openlibs(L);
     if (luaL_loadstring(L, lua_touserdata(L, 1)) ||
@@ -101,7 +120,8 @@ static int initialize(lua_State *L) {
     lua_pushcfunction(L, date_string);
     lua_pushcfunction(L, set_timeout);
     lua_pushstring(L, (const char *)lua_touserdata(L, 4));
-    lua_call(L, 4, 2);
+    lua_pushcfunction(L, clipboard);
+    lua_call(L, 5, 2);
     lua_setfield(L, LUA_REGISTRYINDEX, "dispatch");
     return 1;
 }

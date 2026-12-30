@@ -291,3 +291,23 @@ import Testing
     #expect(s.display == "前🦝あと")
     #expect(key() == .commit("前🦝"))
 }
+
+@Test func clipboardAPI() throws {
+    let script = """
+    local ime = require('tanuime')
+    ime.map('idle', 'a', function()
+      return ime.commit(ime.clipboard() or 'なし')
+    end)
+    """
+    let directory = FileManager.default.temporaryDirectory
+    let vm = try LuaRuntime(script, directory: directory) { buffer, capacity in
+        LuaRuntime.copyClipboard("日本語🦝\nabc\0def", to: buffer, capacity: capacity)
+    }
+    #expect(vm.call(1, context: [:]) == [["commit", "日本語🦝\nabc\0def"]])
+    let empty = try LuaRuntime(script, directory: directory) { _, _ in -1 }
+    #expect(empty.call(1, context: [:]) == [["commit", "なし"]])
+    var byte: UInt8 = 0
+    #expect(LuaRuntime.copyClipboard(nil, to: &byte, capacity: 1) == -1)
+    #expect(LuaRuntime.copyClipboard("", to: &byte, capacity: 1) == 0)
+    #expect(LuaRuntime.copyClipboard("あ", to: &byte, capacity: 1) == -1)
+}
