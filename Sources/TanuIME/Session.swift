@@ -289,9 +289,11 @@ final class Session {
         let compound = config.history ? history.compound(key) : nil
         let (matches, best) = engine.lookup(key, preferred: custom.contains { $0.text == preferred } ? nil : preferred,
                                             contextual: compound ?? contextual)
-        // Keep whole-reading user entries intact. Manual boundary edits also stay intact.
+        // Splitting the dictionary's best result would discard the learned selection.
+        // Corrections stay below exact matches and must not suppress splitting.
+        let learnedMatch = preferred != nil && matches.first?.text == preferred
         let pins = config.pins[key] ?? []
-        if split, compound == nil, custom.isEmpty, pins.isEmpty, let best {
+        if split, !learnedMatch, custom.isEmpty, pins.isEmpty, let best {
             let clauses = engine.clauses(best, reading: key)
             if clauses.count > 1 {
                 return clauses.enumerated().flatMap { index, clause in

@@ -520,3 +520,27 @@ import Testing
     next.insert("ぴんどめ", literal: true)
     #expect(next.preview() == initial)
 }
+
+@MainActor @Test func learnedSegmentBeforeAutomaticSplit() throws {
+    let history = History()
+    let session = Session(history: history)
+    for c in "sotodetashunnkannowattawa" { session.insert(String(c)) }
+    session.cycle()
+    session.move(1, resize: true)
+    session.move(1)
+    for _ in "おわったわ" { session.move(1, resize: true) }
+    #expect(session.parts.map(\.reading) == ["そとでた", "しゅんかんおわったわ"])
+    session.move(-1)
+    let index = try #require(session.current?.candidates.firstIndex(of: "外出た"))
+    session.cycle(index)
+    #expect(session.finish() == "外出た瞬間終わったわ")
+    #expect(history.choice("そとでた") == "外出た")
+
+    for c in "sotodeta" { session.insert(String(c)) }
+    #expect(session.preview() == "外出た")
+    #expect(session.finish() == "そとでた")
+    for c in "sotodeta" { session.insert(String(c)) }
+    session.cycle()
+    #expect(session.parts.map(\.reading) == ["そとでた"])
+    #expect(session.finish() == "外出た")
+}
