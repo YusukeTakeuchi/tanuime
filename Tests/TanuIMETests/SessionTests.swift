@@ -391,6 +391,10 @@ import Testing
     #expect(Choice(text: "%", source: "kana").displayAnnotation == "半角")
     let choice = Choice(text: "％", source: "lua", annotation: "割合")
     #expect(choice.displayAnnotation == "全角  割合")
+    var demoted = choice
+    demoted.placement = .demoted
+    #expect(demoted.displayAnnotation == "↓  全角  割合")
+    #expect(demoted.annotation == "割合")
     #expect(choice.annotation == "割合")
     #expect(Choice(text: "50%", source: "kana").displayAnnotation == "% 半角")
 }

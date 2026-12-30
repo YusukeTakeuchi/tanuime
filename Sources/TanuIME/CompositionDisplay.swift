@@ -21,15 +21,17 @@ extension Session {
 }
 
 extension Choice {
-    var panelText: String {
+    var displayAnnotation: String? {
+        let marker: String
         switch placement {
-        case .normal: text
-        case .pinned: text + "  📌"
-        case .demoted: text + "  ↓"
+        case .normal: return detailAnnotation
+        case .pinned: marker = "📌"
+        case .demoted: marker = "↓"
         }
+        return detailAnnotation.map { marker + "  " + $0 } ?? marker
     }
 
-    var displayAnnotation: String? {
+    private var detailAnnotation: String? {
         if !text.isEmpty {
             if text.allSatisfy({ $0.isASCII && $0.isNumber }) { return annotation ?? "半角" }
             if text.allSatisfy({ ("０"..."９").contains($0) }) { return annotation ?? "全角" }

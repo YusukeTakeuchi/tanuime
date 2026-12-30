@@ -102,9 +102,11 @@ final class CandidatePanel: NSPanel {
         level = .init(rawValue: max(NSWindow.Level.popUpMenu.rawValue, clientLevel + 1))
         let page = segment.page
         let font = NSFont.systemFont(ofSize: 15)
+        let annotationFont = NSFont.systemFont(ofSize: 12)
         let longest = segment.choices[page].map { choice in
-            let text = choice.panelText + (choice.displayAnnotation.map { "   " + $0 } ?? "")
-            return (text as NSString).size(withAttributes: [.font: font]).width
+            let width = (choice.text as NSString).size(withAttributes: [.font: font]).width
+            guard let note = choice.displayAnnotation else { return width }
+            return width + (("   " + note) as NSString).size(withAttributes: [.font: annotationFont]).width
         }.max() ?? 0
         header.attributedStringValue = reading
         let headerHeight: CGFloat = 32
@@ -122,12 +124,12 @@ final class CandidatePanel: NSPanel {
                 .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
                 .foregroundColor: selected ? NSColor.white : .secondaryLabelColor
             ])
-            title.append(NSAttributedString(string: choice.panelText, attributes: [
+            title.append(NSAttributedString(string: choice.text, attributes: [
                 .font: font, .foregroundColor: selected ? NSColor.white : .labelColor
             ]))
             if let note = choice.displayAnnotation {
                 title.append(NSAttributedString(string: "   " + note, attributes: [
-                    .font: NSFont.systemFont(ofSize: 12),
+                    .font: annotationFont,
                     .foregroundColor: selected ? NSColor.white : .secondaryLabelColor
                 ]))
             }

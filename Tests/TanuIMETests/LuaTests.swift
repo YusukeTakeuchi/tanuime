@@ -331,7 +331,7 @@ import Testing
         let part = try #require(s.current)
         #expect(Array(part.candidates.prefix(4)) == ["仕様", "使用", "試用", "私用"])
         #expect(part.candidates.filter { $0 == "仕様" }.count == 1)
-        #expect(Array(part.choices.prefix(4).map(\.panelText)) == ["仕様  📌", "使用  📌", "試用  📌", "私用"])
+        #expect(part.choices.prefix(4).map(\.displayAnnotation) == ["📌", "📌", "📌", nil])
         s.cycle(2)
         #expect(s.selectRow(1))
         #expect(s.finish() == "私用")
@@ -356,7 +356,7 @@ import Testing
     s.cycle()
     let part = try #require(s.current)
     #expect(part.candidates == ["B", "123", "A", "独自の表記"])
-    #expect(part.choices[1].displayAnnotation == "半角")
+    #expect(part.choices[1].displayAnnotation == "📌  半角")
 }
 
 @MainActor @Test func invalidPins() {
@@ -390,7 +390,7 @@ import Testing
         s.cycle()
         #expect(s.markedText.string == "仕様")
         let part = try #require(s.current)
-        #expect(part.choices.last?.panelText == "使用  ↓")
+        #expect(part.choices.last?.displayAnnotation == "↓")
         #expect(part.candidates.filter { $0 == "使用" }.count == 1)
         s.cycle(-1)
         #expect(s.markedText.string == "使用")
