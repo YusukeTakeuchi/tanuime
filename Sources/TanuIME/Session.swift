@@ -185,7 +185,11 @@ final class History {
     func choice(_ key: String) -> String? { choices(key).first?.text }
 
     func learn(_ key: String, _ value: String, compound: Bool = false) {
-        guard key.count <= 32, key != value else { return }
+        guard !key.isEmpty, key.count <= 32 else { return }
+        if key == value {
+            guard key.allSatisfy({ ("ぁ"..."ゖ").contains($0) || $0 == "ー" }),
+                  key.contains(where: { $0 != "ー" }) else { return }
+        }
         var group = Group(reading: key, values: [])
         if let i = entries.firstIndex(where: { $0.reading == key }) {
             group = entries.remove(at: i)
@@ -351,8 +355,14 @@ final class Session {
             }
         }
         var candidates = custom + matches
+        // Only the newest entry may cross the user dictionary boundary.
+        var priorityCount = custom.count
+        if !words.isEmpty, learnedMatch, matches.first?.text == learned.first?.text {
+            candidates.insert(candidates.remove(at: custom.count), at: dynamic.count)
+            priorityCount += 1
+        }
         if let spelling {
-            let position = min(candidates.count, max(custom.count, min(4, config.pageSize - 1), 1))
+            let position = min(candidates.count, max(priorityCount, min(4, config.pageSize - 1), 1))
             candidates.insert(Choice(text: spelling, source: "romaji", learn: false), at: position)
         }
         let filtered = config.filter(candidates, preferred: learned.first?.text, context: context(reading: key))

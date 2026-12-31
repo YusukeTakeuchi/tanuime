@@ -70,6 +70,67 @@ import Testing
     #expect(s.display == chosen)
 }
 
+@MainActor @Test func selectedHiraganaOutranksUserWord() throws {
+    let suite = "TanuIMETests." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let config = try Configuration(script: "require('tanuime').word('ある', '∃')")
+    let s = Session(history: History(store: defaults))
+    s.config = config
+    for c in "aru" { s.insert(String(c)) }
+    #expect(s.preview() == "∃")
+    #expect(s.finish() == "ある")
+    for c in "aru" { s.insert(String(c)) }
+    s.cycle()
+    #expect(s.display == "∃")
+    let index = try #require(s.current?.candidates.firstIndex(of: "ある"))
+    for _ in 0..<index { s.cycle() }
+    #expect(s.finish() == "ある")
+
+    let restored = Session(history: History(store: defaults))
+    restored.config = config
+    for c in "aru" { restored.insert(String(c)) }
+    #expect(restored.preview() == "ある")
+    restored.cycle()
+    #expect(restored.display == "ある")
+    restored.cycle()
+    #expect(restored.finish() == "∃")
+    for c in "aru" { restored.insert(String(c)) }
+    #expect(restored.preview() == "∃")
+}
+
+@MainActor @Test func onlyLatestExactChoiceOutranksUserWords() throws {
+    let history = History()
+    let s = Session(history: history)
+    s.config = try Configuration(script: """
+    local ime = require('tanuime')
+    ime.word('きゃっぷ', '帽子')
+    ime.candidates(function(ctx) return {'hat'} end)
+    """)
+    func convert() throws -> [String] {
+        for c in "kyappu" { s.insert(String(c)) }
+        s.cycle()
+        return try #require(s.current?.candidates)
+    }
+    func commit(_ text: String, from list: [String]) throws {
+        s.cycle(try #require(list.firstIndex(of: text)))
+        #expect(s.finish() == text)
+        #expect(history.choice("きゃっぷ") == text)
+    }
+    let initial = try convert()
+    #expect(initial.prefix(2) == ["hat", "帽子"])
+    try commit("キャップ", from: initial)
+    let kana = try convert()
+    #expect(kana.prefix(3) == ["hat", "キャップ", "帽子"])
+    try commit("CAP", from: kana)
+    let latin = try convert()
+    #expect(latin.prefix(4) == ["hat", "CAP", "帽子", "キャップ"])
+    try commit("GAP", from: latin)
+    let corrected = try convert()
+    #expect(corrected.prefix(4) == ["hat", "帽子", "CAP", "キャップ"])
+    #expect(s.current?.choices.first { $0.source == "correction" }?.text == "GAP")
+}
+
 @MainActor @Test func editing() {
     let s = Session(history: History())
     for c in "konnnichiha" { s.insert(String(c)) }
