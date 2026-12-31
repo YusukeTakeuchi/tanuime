@@ -94,9 +94,14 @@ struct Configuration {
                 symbols[key] = row[2]
             case "word":
                 if row.count == 4 {
-                    guard let (cid, mid) = Self.partsOfSpeech[row[3]] else { throw ConfigError.invalid }
                     let ruby = key.applyingTransform(.hiraganaToKatakana, reverse: false) ?? key
-                    dictionaryEntries.append(DicdataElement(word: row[2], ruby: ruby, cid: cid.cid, mid: mid.mid, value: -5))
+                    if let verb = VerbConjugation(rawValue: row[3]) {
+                        dictionaryEntries += try verb.entries(word: row[2], ruby: ruby)
+                    } else if let (cid, mid) = Self.partsOfSpeech[row[3]] {
+                        dictionaryEntries.append(DicdataElement(word: row[2], ruby: ruby, cid: cid.cid, mid: mid.mid, value: -5))
+                    } else {
+                        throw ConfigError.invalid
+                    }
                 }
                 words[key, default: []].append(Choice(text: row[2], source: "user"))
             case "demote":
