@@ -38,6 +38,21 @@ struct Configuration {
     var historyLimit = History.defaultLimit
     var preview = true
     var symbols = [String: String]()
+    private static let partsOfSpeech: [String: (CIDData, MIDData)] = [
+        "一般名詞": (.一般名詞, .一般),
+        "固有名詞": (.固有名詞, .一般),
+        "人名一般": (.人名一般, .一般),
+        "人名姓": (.人名姓, .人名姓),
+        "人名名": (.人名名, .人名名),
+        "固有名詞組織": (.固有名詞組織, .組織),
+        "地名一般": (.地名一般, .一般),
+        "数": (.数, .数),
+        "記号": (.記号, .一般),
+        "係助詞ハ": (.係助詞ハ, .一般),
+        "助動詞デス基本形": (.助動詞デス基本形, .一般),
+    ]
+
+    private(set) var dictionaryEntries = [DicdataElement]()
     var words = [String: [Choice]]()
     private(set) var pins = [String: [(rank: Int, text: String)]]()
     private(set) var demotions = [String: Set<String>]()
@@ -77,7 +92,13 @@ struct Configuration {
             case "symbol":
                 guard key.count == 1 else { throw ConfigError.invalid }
                 symbols[key] = row[2]
-            case "word": words[key, default: []].append(Choice(text: row[2], source: "user"))
+            case "word":
+                if row.count == 4 {
+                    guard let (cid, mid) = Self.partsOfSpeech[row[3]] else { throw ConfigError.invalid }
+                    let ruby = key.applyingTransform(.hiraganaToKatakana, reverse: false) ?? key
+                    dictionaryEntries.append(DicdataElement(word: row[2], ruby: ruby, cid: cid.cid, mid: mid.mid, value: -5))
+                }
+                words[key, default: []].append(Choice(text: row[2], source: "user"))
             case "demote":
                 guard demotions[key, default: []].insert(row[2]).inserted else { throw ConfigError.invalid }
             case "pin":

@@ -424,3 +424,34 @@ import Testing
         }
     }
 }
+
+@MainActor @Test func wordPartOfSpeech() throws {
+    let tagged = try Configuration(script: #"require("tanuime").word("たぬ", "TanuIME", "固有名詞")"#)
+    let plain = try Configuration(script: #"require("tanuime").word("たぬ", "TanuIME")"#)
+    #expect(plain.dictionaryEntries.isEmpty)
+    let entry = try #require(tagged.dictionaryEntries.first)
+    #expect(entry.ruby == "タヌ")
+    #expect(entry.lcid == 1288 && entry.rcid == 1288)
+    for config in [plain, tagged] {
+        let session = Session(history: History())
+        session.config = config
+        session.insert("たぬ", literal: true)
+        #expect(session.preview() == "TanuIME")
+        #expect(session.finish() == "たぬ")
+        session.insert("たぬ", literal: true)
+        session.apply(.convert)
+        #expect(session.current?.choices.first?.source == "user")
+        #expect(session.current?.candidates.filter { $0 == "TanuIME" }.count == 1)
+        #expect(session.finish() == "TanuIME")
+    }
+    for config in [tagged, plain, tagged] {
+        let s = Session(history: History())
+        s.config = config
+        s.insert("たぬを", literal: true)
+        s.apply(.convert)
+        #expect((s.display == "TanuIMEを") == !config.dictionaryEntries.isEmpty)
+    }
+    #expect(throws: (any Error).self) {
+        try Configuration(script: #"require("tanuime").word("たぬ", "TanuIME", "不明")"#)
+    }
+}

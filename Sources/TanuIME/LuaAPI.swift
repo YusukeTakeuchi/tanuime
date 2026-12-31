@@ -63,7 +63,10 @@ function ime.import_dictionary(path, options)
   for key in pairs(options) do assert(key == "format" or key == "encoding") end
   add("dictionary", path, options.format or "auto", options.encoding or "auto")
 end
-function ime.word(reading,text) add("word",reading,text) end
+function ime.word(reading,text,pos)
+  if pos == nil then add("word",reading,text)
+  else add("word",reading,text,pos) end
+end
 function ime.demote(reading,text) add("demote",reading,text) end
 function ime.pin(reading,text,rank)
   if rank == nil then rank = 1 end

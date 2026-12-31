@@ -18,7 +18,14 @@ final class DictionaryEngine {
         textReplacer: .empty, specialCandidateProviders: [],
         metadata: nil)
 
-    func lookup(_ reading: String, preferred: [History.Entry] = [], contextual: String? = nil) -> (choices: [Choice], best: Candidate?) {
+    private var activeEntries = [DicdataElement]()
+
+    func lookup(_ reading: String, entries: [DicdataElement] = [], preferred: [History.Entry] = [], contextual: String? = nil) -> (choices: [Choice], best: Candidate?) {
+        // Sessions sharing the converter can still be composing with different settings.
+        if entries != activeEntries {
+            converter.importDynamicUserDictionary(entries)
+            activeEntries = entries
+        }
         var text = ComposingText()
         text.insertAtCursorPosition(reading, inputStyle: .direct)
         func fullMatches(typoCorrection: Bool) -> [Candidate] {
@@ -330,7 +337,7 @@ final class Session {
         let custom = dynamic + words
         let preferred = learned.filter { entry in !custom.contains { $0.text == entry.text } }
         let engine = DictionaryEngine.shared
-        let (matches, best) = engine.lookup(key, preferred: preferred, contextual: contextual)
+        let (matches, best) = engine.lookup(key, entries: config.dictionaryEntries, preferred: preferred, contextual: contextual)
         // Splitting the dictionary's best result would discard the learned selection.
         // Corrections stay below exact matches and must not suppress splitting.
         let learnedMatch = preferred.contains { $0.text == matches.first?.text }

@@ -1,9 +1,18 @@
-# TODO：azooKey の学習後も文節を選び直せるようにする
+# TODO
+
+## AzooKeyKanaKanjiConverter の次のリリースで動的ユーザー辞書の修正を取り込む
+
+**リリース待ち。** v0.11.2 では「たぬいめを」の検索が「タヌイ」で打ち切られ、動的ユーザー辞書の「タヌイメ」に到達しない。上流の [PR #370](https://github.com/azooKey/AzooKeyKanaKanjiConverter/pull/370) で修正済み。
+
+- [ ] 次の正式リリースに #370 が含まれることを確認し、`Package.swift`、`Package.resolved`、README のバージョンを更新する。
+- [ ] [LuaTests.swift](../Tests/TanuIMETests/LuaTests.swift) に回帰テストを追加する。履歴のない状態で `ime.word("たぬいめ", "TanuIME", "固有名詞")` を登録し、「たぬいめを」→ Space で「TanuIMEを」が先頭に出て、Return でそのまま確定できることを確認する。
+
+## azooKey の学習後も文節を選び直せるようにする
 
 **検討中。** 現在の TanuIME は azooKey の学習を無効にし、独自の履歴を使っている。
 以下は標準学習との併用を試すときの検証項目。現行の動作は[変換仕様](conversion.md)を参照。
 
-## Monaca が学習を無効にして再解析する理由
+### Monaca が学習を無効にして再解析する理由
 
 azooKey が複数の文節をまとめて一語として覚えると、次回も表記は合っているのに、
 文節の切れ目が消えることがある。たとえば「今日も｜いい天気です」が一語になると、
@@ -23,7 +32,7 @@ Monaca の回帰テストでは「きょうもいいてんきです」を繰り�
 
 参考：[学習なしの変換](https://github.com/masa0x80/monaca-ime/blob/37d264fb0aaa7a80aa14bd47592c3b0f6f887160/Sources/MonacaConversion/AzooKeyConverter.swift#L171-L181)・[文節の復元](https://github.com/masa0x80/monaca-ime/blob/37d264fb0aaa7a80aa14bd47592c3b0f6f887160/Sources/MonacaConversion/AzooKeyConverter.swift#L298-L317)・[回帰テスト](https://github.com/masa0x80/monaca-ime/blob/37d264fb0aaa7a80aa14bd47592c3b0f6f887160/Tests/MonacaConversionTests/AzooKeyConverterTests.swift#L192-L225)
 
-## TanuIME で試すこと
+### TanuIME で試すこと
 
 **自動分割した文節は引き続き選び直せるようにし、手動調整で覚えた複合語は一文節のままにする。**
 学習後に一文節になること自体を、一律に修正対象にしない。
@@ -38,7 +47,7 @@ Monaca の回帰テストでは「きょうもいいてんきです」を繰り�
 - [ ] 復元した文節をつなげて元の読みと表記の両方を再現できるか確認する。
   対応付けに失敗した場合は元の表記を一文節で残し、文字の欠落や意図しない置換を防ぐ。
 
-## 回帰テストの追加・確認
+### 回帰テストの追加・確認
 
 [SessionTests.swift](../Tests/TanuIMETests/SessionTests.swift) で、学習直後と保存データの再読み込み後を確認する。
 「｜」は文節境界を示し、確定文字には含めない。
