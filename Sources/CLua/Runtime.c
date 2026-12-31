@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <time.h>
+#include <string.h>
 
 struct Runtime {
     lua_State *L;
@@ -13,6 +14,7 @@ struct Runtime {
     uint64_t callback_ms;
     uint64_t started;
     uint64_t deadline;
+    unsigned int timeout_ms;
 };
 
 static void *allocate(void *ud, void *ptr, size_t old, size_t size) {
@@ -33,8 +35,13 @@ static void check(lua_State *L, lua_Debug *ar) {
     void *ud;
     lua_getallocf(L, &ud);
     Runtime *vm = ud;
-    if (clock_gettime_nsec_np(CLOCK_MONOTONIC) >= vm->deadline)
-        luaL_error(L, "execution limit");
+    if (clock_gettime_nsec_np(CLOCK_MONOTONIC) >= vm->deadline) {
+        // luaL_error would blame the caller of the interrupted function.
+        luaL_where(L, 0);
+        lua_pushliteral(L, "execution limit");
+        lua_concat(L, 2);
+        lua_error(L);
+    }
 }
 
 void tanu_check_search(lua_State *L) {
@@ -63,7 +70,23 @@ void runtime_free(Runtime *vm) {
 // Keep all allocating Lua operations inside a protected C call. Lua errors
 // (including allocator failures) must never longjmp across Swift frames.
 static void set_deadline(Runtime *vm, uint64_t ms) {
+    vm->timeout_ms = 0;
     vm->deadline = ms ? vm->started + ms * 1000000 : UINT64_MAX;
+}
+
+// A blocking call can return successfully after the deadline, leaving a table
+// instead of an error string on the stack.
+static int finish_call(Runtime *vm, int status) {
+    if (clock_gettime_nsec_np(CLOCK_MONOTONIC) >= vm->deadline)
+        vm->timeout_ms = (unsigned int)((vm->deadline - vm->started) / 1000000);
+    return status || vm->timeout_ms;
+}
+
+unsigned int runtime_timeout_ms(Runtime *vm) { return vm->timeout_ms; }
+
+const char *runtime_error(Runtime *vm, size_t *size) {
+    // Never coerce values here: conversion can allocate outside lua_pcall.
+    return lua_type(vm->L, -1) == LUA_TSTRING ? lua_tolstring(vm->L, -1, size) : NULL;
 }
 
 static int set_timeout(lua_State *L) {
@@ -114,7 +137,8 @@ static int clipboard(lua_State *L) {
 
 static int initialize(lua_State *L) {
     luaL_openlibs(L);
-    if (luaL_loadstring(L, lua_touserdata(L, 1)) ||
+    const char *api = lua_touserdata(L, 1);
+    if (luaL_loadbuffer(L, api, strlen(api), "@TanuIME.lua") ||
         luaL_loadbufferx(L, lua_touserdata(L, 2), lua_tointeger(L, 3), "@init.lua", "t"))
         return lua_error(L);
     lua_pushcfunction(L, date_string);
@@ -140,7 +164,7 @@ int runtime_load(Runtime *vm, const char *api, const char *script, size_t size, 
     lua_pushlightuserdata(L, (void *)directory);
     int status = lua_pcall(L, 4, 1, 0);
     vm->loading = false;
-    return status || clock_gettime_nsec_np(CLOCK_MONOTONIC) >= vm->deadline;
+    return finish_call(vm, status);
 }
 
 size_t runtime_count(Runtime *vm) {
@@ -210,5 +234,5 @@ int runtime_call(Runtime *vm, int id, const void *context) {
     lua_pushcfunction(L, dispatch);
     lua_pushinteger(L, id);
     lua_pushlightuserdata(L, (void *)context);
-    return lua_pcall(L, 2, 1, 0) || clock_gettime_nsec_np(CLOCK_MONOTONIC) >= vm->deadline;
+    return finish_call(vm, lua_pcall(L, 2, 1, 0));
 }

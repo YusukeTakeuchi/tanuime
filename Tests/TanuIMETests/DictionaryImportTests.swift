@@ -73,6 +73,7 @@ private struct Fixture {
     #expect(!settings.failed)
     try f.write("words", "たぬ\t別\ninvalid")
     settings.reload(url: f.config)
+    #expect(settings.failure?.contains("init.lua:1:") == true)
     #expect(settings.failure?.contains("2 行目") == true)
     try FileManager.default.createSymbolicLink(atPath: f.root.appendingPathComponent("link").path,
                                                withDestinationPath: "words")

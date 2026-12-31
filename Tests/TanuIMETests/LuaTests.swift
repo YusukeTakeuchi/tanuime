@@ -513,3 +513,63 @@ import Testing
     s.insert("j")
     #expect(s.finish() == "上")
 }
+
+@MainActor @Test func luaLoadDiagnostics() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let settings = Settings(url: url)
+    for (code, detail) in [("!", "near"), ("error('設定エラー')", "設定エラー"),
+                           ("ime.setup{page_size=0}", "page_size"), ("while true do end", "50 ms"),
+                           ("ime.import_dictionary('words',{format='bad'})", "format"),
+                           ("ime.map('*','a','bad')", "操作名"), ("ime.word('あ','亜','bad')", "品詞")] {
+        try "local ime = require('tanuime')\n\(code)".write(to: url, atomically: true, encoding: .utf8)
+        settings.reload()
+        let message = try #require(settings.failure)
+        #expect(message.contains("init.lua:2:"))
+        #expect(message.contains(detail))
+    }
+    try "error({})".write(to: url, atomically: true, encoding: .utf8)
+    settings.reload()
+    #expect(settings.failure == "Lua エラー（メッセージなし）")
+    try "".write(to: url, atomically: true, encoding: .utf8)
+    settings.reload()
+    #expect(!settings.failed)
+}
+
+@MainActor @Test func callbackNoticesUntilSuccessfulReload() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let script = """
+    local ime = require('tanuime')
+    ime.candidates(function(ctx)
+      if ctx.reading == 'にほんご' then error('候補エラー') end
+      return {'復旧'}
+    end)
+    ime.filter(function() while true do end end)
+    ime.map('*','a',function() error('キーエラー') end)
+    """
+    try script.write(to: url, atomically: true, encoding: .utf8)
+    var notices = [String]()
+    let settings = Settings(url: url, onLuaError: { notices.append($0) })
+    let session = Session(history: History())
+    session.config = settings.current
+    for _ in 0..<2 {
+        for key in "nihongo" { session.insert(String(key)) }
+        session.cycle()
+        #expect(session.finish() == "日本語")
+        #expect(settings.current.binding("idle", "a") == nil)
+    }
+    #expect(notices.count == 3)
+    #expect(notices.contains { $0.contains("ime.candidates") && $0.contains("init.lua:3: 候補エラー") })
+    #expect(notices.contains { $0.contains("ime.filter") && $0.contains("10 ms") })
+    #expect(notices.contains { $0.contains("ime.map") && $0.contains("キーエラー") })
+    #expect(settings.current.dynamic(["reading": "ほか"]).first?.text == "復旧")
+    try "!".write(to: url, atomically: true, encoding: .utf8)
+    settings.reload()
+    #expect(settings.current.binding("idle", "a") == nil)
+    #expect(notices.count == 3)
+    try script.write(to: url, atomically: true, encoding: .utf8)
+    settings.reload()
+    #expect(settings.current.binding("idle", "a") == nil)
+    #expect(notices.count == 4)
+}

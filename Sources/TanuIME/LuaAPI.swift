@@ -4,6 +4,18 @@ local ime, rows = {}, {}
 local callbacks, providers, filters = {}, {}, {}
 local loading, notified = true, false
 local valid, numberType = utf8.len, math.type
+-- Report API validation failures at the caller in init.lua or its module.
+local getinfo, raise = debug.getinfo, error
+local function assert(ok, message)
+  if ok then return end
+  local level = 2
+  local frame = getinfo(level, "S")
+  while frame and frame.source == "@TanuIME.lua" do
+    level = level + 1
+    frame = getinfo(level, "S")
+  end
+  raise(message or "invalid TanuIME argument or result", frame and level or 0)
+end
 local bytes = 0
 local function emit(...)
   assert(#rows < 4096)
@@ -19,12 +31,17 @@ end
 local function add(...)
   assert(loading)
   emit(...)
+  -- Column zero keeps the call site separate from the positional arguments.
+  local caller = getinfo(3, "Sl")
+  if caller and caller.currentline > 0 then
+    rows[#rows][0] = caller.short_src .. ":" .. caller.currentline .. ": "
+  end
 end
 function ime.setup(options)
   for k,v in pairs(options) do
     assert(((k == "history" or k == "save_history" or k == "preview") and type(v) == "boolean") or
            (k == "history_limit" and numberType(v) == "integer" and v >= 1) or
-           (k == "page_size" and numberType(v) == "integer" and v >= 1 and v <= 9))
+           (k == "page_size" and numberType(v) == "integer" and v >= 1 and v <= 9), "invalid ime.setup option: " .. tostring(k))
     add(k, tostring(v))
   end
 end
@@ -105,7 +122,7 @@ local function dispatch(id, ctx)
     for _,fn in ipairs(filters) do
       local result = fn(ctx, list)
       if result ~= nil then
-        assert(type(result) == "table" and #result <= 4096)
+        assert(type(result) == "table" and #result <= 4096, "invalid filter result")
         list = result
       end
     end
@@ -122,7 +139,7 @@ local function dispatch(id, ctx)
     for _,fn in ipairs(providers) do
       local list = fn(ctx)
       if list ~= nil then
-        assert(type(list) == "table" and #list <= 256)
+        assert(type(list) == "table" and #list <= 256, "invalid candidates result")
         for _,item in ipairs(list) do
           if type(item) == "string" then item = {text=item} end
           assert(type(item) == "table")

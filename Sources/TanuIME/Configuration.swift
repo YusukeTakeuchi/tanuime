@@ -60,9 +60,10 @@ struct Configuration {
 
     init() {}
 
-    init(file: URL) throws {
+    init(file: URL, onLuaError: ((String) -> Void)? = nil) throws {
         let script = try String(contentsOf: file, encoding: .utf8)
         try self.init(script: script, directory: file.deletingLastPathComponent())
+        runtime?.onFailure = onLuaError
     }
 
     init(script: String, directory: URL = Settings.url.deletingLastPathComponent()) throws {
@@ -70,64 +71,69 @@ struct Configuration {
         let lua = try LuaRuntime(script, directory: directory)
         runtime = lua
         var rules = [String: String]()
-        for row in lua.rows {
+        for (index, row) in lua.rows.enumerated() {
+            func invalid(_ message: String) -> ConfigError {
+                lua.configurationError(at: index, message)
+            }
             if row[0] == "provider" { hasProviders = true; continue }
             if row[0] == "filter" { hasFilters = true; continue }
             let key = row[1]
             switch row[0] {
             case "page_size":
-                guard let size = Int(key), (1...9).contains(size) else { throw ConfigError.invalid }
+                guard let size = Int(key), (1...9).contains(size) else { throw invalid("page_size を確認してください。") }
                 pageSize = size
             case "history": history = key == "true"
             case "history_limit":
-                guard let limit = Int(key), limit > 0 else { throw ConfigError.invalid }
+                guard let limit = Int(key), limit > 0 else { throw invalid("history_limit を確認してください。") }
                 historyLimit = limit
             case "save_history": saveHistory = key == "true"
             case "preview": preview = key == "true"
             case "romaji":
                 guard key.utf8.count <= 16, key.utf8.allSatisfy({ (97...122).contains($0) }) else {
-                    throw ConfigError.invalid
+                    throw invalid("ime.romaji のキーは小文字の英字 16 文字以内で指定してください。")
                 }
                 rules[key] = row[2]
             case "symbol":
-                guard key.count == 1 else { throw ConfigError.invalid }
+                guard key.count == 1 else { throw invalid("ime.symbol のキーは 1 文字で指定してください。") }
                 symbols[key] = row[2]
             case "word":
                 if row.count == 4 {
                     let ruby = key.applyingTransform(.hiraganaToKatakana, reverse: false) ?? key
                     if let verb = VerbConjugation(rawValue: row[3]) {
-                        dictionaryEntries += try verb.entries(word: row[2], ruby: ruby)
+                        do { dictionaryEntries += try verb.entries(word: row[2], ruby: ruby) }
+                        catch { throw invalid("ime.word の動詞と活用の種類を確認してください。") }
                     } else if let (cid, mid) = Self.partsOfSpeech[row[3]] {
                         dictionaryEntries.append(DicdataElement(word: row[2], ruby: ruby, cid: cid.cid, mid: mid.mid, value: -5))
                     } else {
-                        throw ConfigError.invalid
+                        throw invalid("ime.word の品詞を確認してください。")
                     }
                 }
                 words[key, default: []].append(Choice(text: row[2], source: "user"))
             case "demote":
-                guard demotions[key, default: []].insert(row[2]).inserted else { throw ConfigError.invalid }
+                guard pins[key]?.contains(where: { $0.text == row[2] }) != true,
+                      demotions[key, default: []].insert(row[2]).inserted
+                else { throw invalid("ime.demote の候補が重複しているか、ピン留めされています。") }
             case "pin":
-                guard let rank = Int(row[3]), rank > 0,
+                guard let rank = Int(row[3]), rank > 0, demotions[key]?.contains(row[2]) != true,
                       pins[key]?.contains(where: { $0.rank == rank || $0.text == row[2] }) != true
-                else { throw ConfigError.invalid }
+                else { throw invalid("ime.pin の順位、候補の重複、降格設定を確認してください。") }
                 pins[key, default: []].append((rank, row[2]))
             case "dictionary":
-                try importer.load(path: key, format: row[2], encoding: row[3], into: &words)
+                do { try importer.load(path: key, format: row[2], encoding: row[3], into: &words) }
+                catch let error as DictionaryImport.Failure { throw invalid(error.message) }
+                catch ConfigError.invalid { throw invalid("ime.import_dictionary の format を確認してください。") }
             case "notify": Notice.show(key)
             case "map", "callback":
-                guard ["*", "idle", "composing", "converting", "kana"].contains(key) else { throw ConfigError.invalid }
+                guard ["*", "idle", "composing", "converting", "kana"].contains(key) else { throw invalid("キー割り当ての入力状態を確認してください。") }
                 let binding: Binding
                 if row[0] == "callback", let id = Int(row[3]) {
                     binding = .callback(id)
                 } else if let action = Action(rawValue: row[3]) {
                     binding = .action(action)
-                } else { throw ConfigError.invalid }
+                } else { throw invalid("ime.map の操作名を確認してください。") }
                 bindings[key, default: [:]][row[2].lowercased()] = binding
-            default: throw ConfigError.invalid
+            default: throw invalid("不明な設定です。")
             }
-        }
-        for (key, texts) in demotions {
-            if pins[key]?.contains(where: { texts.contains($0.text) }) == true { throw ConfigError.invalid }
         }
         pins = pins.mapValues { $0.sorted { $0.rank < $1.rank } }
         if !rules.isEmpty { romanTable = RomanTable(rules) }
@@ -168,7 +174,8 @@ struct Configuration {
 
 @MainActor
 final class Settings {
-    static let shared = Settings()
+    static let shared = Settings(onLuaError: Notice.showError)
+    private let onLuaError: ((String) -> Void)?
     nonisolated static let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/tanuime/init.lua")
     private let file: URL
     private let store: UserDefaults
@@ -241,7 +248,8 @@ final class Settings {
     private(set) var failure: String?
     var failed: Bool { failure != nil }
 
-    init(url: URL = Settings.url, store: UserDefaults = .standard) {
+    init(url: URL = Settings.url, store: UserDefaults = .standard, onLuaError: ((String) -> Void)? = nil) {
+        self.onLuaError = onLuaError
         self.file = url
         self.store = store
         history = History(store: store)
@@ -265,15 +273,15 @@ final class Settings {
     private func reload(url: URL, automatic: Bool) {
         if url == file { lastRead = Revision(url) }
         do {
-            loaded = try Configuration(file: url)
+            loaded = try Configuration(file: url, onLuaError: onLuaError)
             failure = nil
             if automatic { onAutomaticReload?() }
         } catch CocoaError.fileReadNoSuchFile {
             guard !automatic else { return }
             loaded = Configuration()
             failure = nil
-        } catch let error as DictionaryImport.Failure {
-            failure = error.message
+        } catch ConfigError.lua(let message) {
+            failure = message
         } catch {
             failure = "設定ファイルを確認してください。"
         }

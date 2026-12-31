@@ -7,8 +7,8 @@ MainActor.assumeIsolated {
         if args.count == 5, args[3] == "--config" {
             do {
                 session.config = try Configuration(file: URL(fileURLWithPath: args[4]))
-            } catch let error as DictionaryImport.Failure {
-                FileHandle.standardError.write(Data((error.message + "\n").utf8))
+            } catch ConfigError.lua(let message) {
+                FileHandle.standardError.write(Data((message + "\n").utf8))
                 exit(1)
             } catch {
                 FileHandle.standardError.write(Data("設定を読み込めませんでした。\n".utf8))
