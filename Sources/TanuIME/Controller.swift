@@ -227,6 +227,9 @@ final class Controller: IMKInputController {
         client.setMarkedText(session.markedText, selectionRange: session.selection, replacementRange: range)
         previewTask?.cancel()
         if session.canPreview {
+            Settings.shared.onAutomaticReload = { [weak self] in
+                self?.dismissDisabledPreview()
+            }
             if panel?.ignoresMouseEvents == false { panel?.dismiss() }
             // Coalesce rapid keystrokes before running dictionary and Lua lookups.
             previewTask = Task { @MainActor [weak self] in
@@ -268,6 +271,8 @@ final class Controller: IMKInputController {
         menu.addItem(withTitle: "設定ファイルを開く", action: #selector(editLua(_:)), keyEquivalent: "")
         let title = "設定を再読み込み" + (settings.failure.map { "（" + $0 + "）" } ?? "")
         menu.addItem(withTitle: title, action: #selector(reloadLua(_:)), keyEquivalent: "")
+        let auto = menu.addItem(withTitle: "設定を自動再読み込み", action: #selector(toggleAutoReload(_:)), keyEquivalent: "")
+        auto.state = settings.autoReload ? .on : .off
         let item = menu.addItem(withTitle: "Lua を一時的に無効化", action: #selector(toggleLua(_:)), keyEquivalent: "")
         item.state = settings.disabled ? .on : .off
         return menu
@@ -287,6 +292,14 @@ final class Controller: IMKInputController {
     @objc func reloadLua(_ sender: Any?) {
         Settings.shared.reload()
         if Settings.shared.failed { NSSound.beep() }
+        dismissDisabledPreview()
+    }
+
+    @objc func toggleAutoReload(_ sender: Any?) {
+        Settings.shared.autoReload.toggle()
+    }
+
+    private func dismissDisabledPreview() {
         if !Settings.shared.current.preview && session.state == "composing" {
             dismissCandidates()
         }

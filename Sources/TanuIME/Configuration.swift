@@ -170,6 +170,60 @@ struct Configuration {
 final class Settings {
     static let shared = Settings()
     nonisolated static let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/tanuime/init.lua")
+    private let file: URL
+    private let store: UserDefaults
+    private var watcher: Task<Void, Never>?
+    private var lastRead: Revision?
+    var onAutomaticReload: (() -> Void)?
+    var autoReload: Bool {
+        get { watcher != nil }
+        set {
+            guard newValue != autoReload else { return }
+            store.set(newValue, forKey: "AutoReload")
+            if newValue {
+                reload(url: file, automatic: true)
+                startWatching()
+            } else {
+                watcher?.cancel()
+                watcher = nil
+            }
+        }
+    }
+
+    // Atomic saves replace the inode. Check the path so creation and replacement
+    // both work even if the configuration directory did not exist at launch.
+    private struct Revision: Equatable {
+        let inode: ino_t
+        let seconds: time_t
+        let nanos: Int
+        let size: off_t
+
+        init?(_ url: URL) {
+            var info = stat()
+            guard stat(url.path, &info) == 0 else { return nil }
+            inode = info.st_ino
+            seconds = info.st_mtimespec.tv_sec
+            nanos = info.st_mtimespec.tv_nsec
+            size = info.st_size
+        }
+    }
+
+    private func startWatching() {
+        watcher = Task { [weak self, file] in
+            var pending: Revision?
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                let revision = Revision(file)
+                defer { pending = revision }
+                guard let revision, revision != lastRead, revision == pending else { continue }
+                reload(url: file, automatic: true)
+            }
+        }
+    }
+
+    deinit { watcher?.cancel() }
+
     let history: History
     private var loaded = Configuration() {
         didSet { history.configure(save: loaded.saveHistory, limit: loaded.historyLimit) }
@@ -188,15 +242,25 @@ final class Settings {
     var failed: Bool { failure != nil }
 
     init(url: URL = Settings.url, store: UserDefaults = .standard) {
+        self.file = url
+        self.store = store
         history = History(store: store)
         reload(url: url)
+        if store.bool(forKey: "AutoReload") { startWatching() }
     }
 
-    func reload(url: URL = Settings.url) {
+    func reload(url: URL? = nil) {
+        reload(url: url ?? file, automatic: false)
+    }
+
+    private func reload(url: URL, automatic: Bool) {
+        if url == file { lastRead = Revision(url) }
         do {
             loaded = try Configuration(file: url)
             failure = nil
+            if automatic { onAutomaticReload?() }
         } catch CocoaError.fileReadNoSuchFile {
+            guard !automatic else { return }
             loaded = Configuration()
             failure = nil
         } catch let error as DictionaryImport.Failure {

@@ -455,3 +455,61 @@ import Testing
         try Configuration(script: #"require("tanuime").word("たぬ", "TanuIME", "不明")"#)
     }
 }
+
+@MainActor @Test func automaticReload() async throws {
+    let name = UUID().uuidString
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+    let store = try #require(UserDefaults(suiteName: name))
+    defer {
+        store.removePersistentDomain(forName: name)
+        try? FileManager.default.removeItem(at: url)
+    }
+    func save(_ value: String, atomic: Bool = true) throws {
+        try "require('tanuime').romaji('zj','\(value)')".write(to: url, atomically: atomic, encoding: .utf8)
+    }
+    func waitFor(_ ready: () -> Bool) async throws {
+        for _ in 0..<100 {
+            if ready() { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try #require(ready())
+    }
+
+    let settings = Settings(url: url, store: store)
+    #expect(!settings.autoReload)
+    settings.autoReload = true
+    #expect(Settings(url: url, store: store).autoReload)
+    var updates = 0
+    settings.onAutomaticReload = { updates += 1 }
+    try save("↓")
+    try await waitFor { updates == 1 }
+    let s = Session(history: settings.history)
+    s.config = settings.current
+    s.insert("z")
+
+    try "!".write(to: url, atomically: true, encoding: .utf8)
+    try await waitFor { settings.failed }
+    #expect(settings.current.romanTable === s.config.romanTable)
+    try save("左")
+    try await waitFor { updates == 2 }
+    #expect(!settings.failed)
+    s.config = settings.current
+    s.insert("j")
+    #expect(s.finish() == "↓")
+    s.insert("z")
+    s.insert("j")
+    #expect(s.finish() == "左")
+
+    try save("右", atomic: false)
+    try await waitFor { updates == 3 }
+    settings.autoReload = false
+    #expect(!Settings(url: url, store: store).autoReload)
+    try save("上")
+    try await Task.sleep(for: .seconds(1))
+    #expect(updates == 3)
+    settings.reload()
+    s.config = settings.current
+    s.insert("z")
+    s.insert("j")
+    #expect(s.finish() == "上")
+}
