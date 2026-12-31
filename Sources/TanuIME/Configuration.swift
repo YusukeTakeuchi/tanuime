@@ -246,7 +246,16 @@ final class Settings {
         self.store = store
         history = History(store: store)
         reload(url: url)
+        if failed { suspendHistory() }
         if store.bool(forKey: "AutoReload") { startWatching() }
+    }
+
+    // Assign outside init so loaded.didSet also disables persistence in History.
+    private func suspendHistory() {
+        var fallback = Configuration()
+        fallback.history = false
+        fallback.saveHistory = false
+        loaded = fallback
     }
 
     func reload(url: URL? = nil) {

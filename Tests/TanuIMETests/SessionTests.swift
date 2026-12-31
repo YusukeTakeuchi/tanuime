@@ -362,6 +362,48 @@ import Testing
     #expect(history.choice("かみ") == nil)
 }
 
+@MainActor @Test(arguments: [
+    "!", "require('tanuime').import_dictionary('missing-\(UUID().uuidString)')", "while true do end"
+])
+func startupFailureProtectsHistoryUntilFirstSuccessfulLoad(script: String) throws {
+    let suite = "TanuIMETests." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+    defer {
+        defaults.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: url)
+    }
+    let saved = (1...513).map { ["読み\($0)", "表記\($0)"] }
+    defaults.set(saved, forKey: "Choices")
+    try script.write(to: url, atomically: true, encoding: .utf8)
+    let settings = Settings(url: url, store: defaults)
+    #expect(settings.failed)
+    #expect(!settings.current.history)
+    #expect(!settings.current.saveHistory)
+    #expect(settings.history.choice("読み1") == nil)
+
+    let session = Session(history: settings.history)
+    session.config = settings.current
+    for key in "nihongo" { session.insert(String(key)) }
+    session.cycle()
+    #expect(session.finish() == "日本語")
+    #expect(settings.history.choice("にほんご") == nil)
+    #expect(defaults.array(forKey: "Choices") as? [[String]] == saved)
+
+    settings.reload()
+    settings.disabled = true
+    #expect(!settings.current.history)
+    #expect(!settings.current.saveHistory)
+    settings.disabled = false
+    try "require('tanuime').setup{history_limit=1024}".write(to: url, atomically: true, encoding: .utf8)
+    settings.reload()
+    #expect(!settings.failed)
+    #expect(settings.current.history)
+    #expect(settings.history.choice("読み513") == "表記513")
+    settings.history.learn("はし", "箸")
+    #expect(defaults.array(forKey: "Choices") as? [[String]] == [["はし", "箸"]] + saved)
+}
+
 @MainActor @Test func historyLimitKeepsRecentReadingsAcrossReloads() throws {
     let suite = "TanuIMETests." + UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))

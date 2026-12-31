@@ -36,7 +36,7 @@ MainActor.assumeIsolated {
             fatalError("Launch TanuIME.app or use --convert <romaji>")
         }
         // Load dictionaries before the first key event.
-        _ = Settings.shared
+        if Settings.shared.failed { NSSound.beep() }
         withExtendedLifetime(server) { app.run() }
     }
 }
