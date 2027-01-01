@@ -1,0 +1,107 @@
+import Foundation
+import Testing
+@testable import TanuIME
+
+@MainActor @Test func deleteLearnedSpelling() throws {
+    let name = UUID().uuidString
+    let store = try #require(UserDefaults(suiteName: name))
+    defer { store.removePersistentDomain(forName: name) }
+    let history = History(store: store)
+    let session = Session(history: history)
+    func typeHashi() {
+        for key in "hashi" { session.insert(String(key)) }
+    }
+    for value in ["箸", "橋"] {
+        typeHashi()
+        session.cycle()
+        let index = try #require(session.current?.candidates.firstIndex(of: value))
+        session.cycle(index)
+        #expect(session.finish() == value)
+    }
+    let original = history.snapshot()
+    #expect(original.readingCount == 1)
+    #expect(original.filtered(by: "はし").map(\.id.text) == ["橋", "箸"])
+    typeHashi()
+    session.cycle()
+    let key = try #require(original.filtered(by: "橋").first?.id)
+    #expect(history.delete(.entry(key), from: original))
+    #expect(session.display == "橋")
+    session.discard()
+    typeHashi()
+    #expect(session.preview() == "箸")
+    #expect(session.finish() == "はし")
+    typeHashi()
+    session.cycle()
+    #expect(session.display == "箸")
+    #expect(History(store: store).choices("はし").map(\.text) == ["箸"])
+    #expect(history.delete(.all, from: history.snapshot()))
+    #expect(store.object(forKey: "Choices") == nil)
+    #expect(History(store: store).snapshot().rows.isEmpty)
+}
+
+@Test func deletePreservesInactiveReadings() throws {
+    let name = UUID().uuidString
+    let store = try #require(UserDefaults(suiteName: name))
+    defer { store.removePersistentDomain(forName: name) }
+    let h = History(store: store)
+    h.learn("きょう", "今日")
+    h.learn("ほんじつ", "今日")
+    h.learn("はし", "箸")
+    h.learn("はし", "橋")
+    h.configure(save: true, limit: 1)
+    let snapshot = h.snapshot()
+    #expect(snapshot.rows.map(\.active) == [true, true, false, false])
+    #expect(h.delete(.reading("はし"), from: snapshot))
+    #expect(h.choice("ほんじつ") == nil)
+    #expect(h.snapshot().rows.map(\.id.reading) == ["ほんじつ", "きょう"])
+    #expect(h.delete(.entry(.init(reading: "きょう", text: "今日")), from: h.snapshot()))
+    #expect(store.array(forKey: "Choices") as? [[String]] == [["ほんじつ", "今日"]])
+    #expect(h.delete(.all, from: h.snapshot()))
+    #expect(store.object(forKey: "Choices") == nil)
+}
+
+@MainActor @Test func confirmationAndStorageChanges() throws {
+    let name = UUID().uuidString
+    let store = try #require(UserDefaults(suiteName: name))
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+    defer {
+        store.removePersistentDomain(forName: name)
+        try? FileManager.default.removeItem(at: url)
+    }
+    let settings = Settings(url: url, store: store)
+    let h = settings.history
+    h.learn("はし", "箸")
+    h.learn("はし", "橋")
+    let model = HistoryModel(settings: settings)
+    model.query = "橋"
+    model.pending = .reading("はし")
+    model.pending = nil
+    #expect(model.snapshot.rows.count == 2)
+    let before = model.snapshot
+    model.pending = .reading("はし")
+    h.learn("はし", "橋")
+    #expect(model.pending == nil)
+    #expect(!h.delete(.all, from: before))
+    model.query = ""
+    model.pending = .all
+    try "require('tanuime').setup{save_history=false}".write(to: url, atomically: true, encoding: .utf8)
+    settings.reload()
+    #expect(model.pending == nil)
+    #expect(!model.snapshot.persistent)
+    h.learn("はし", "橋")
+    model.pending = .all
+    model.confirm()
+    #expect(model.snapshot.rows.isEmpty)
+    try "require('tanuime').setup{history=false}".write(to: url, atomically: true, encoding: .utf8)
+    settings.reload()
+    #expect(model.snapshot.persistent)
+    #expect(model.snapshot.rows.count == 2)
+    try "!".write(to: url, atomically: true, encoding: .utf8)
+    settings.reload()
+    #expect(settings.failed && !settings.historySuspended)
+    model.query = "橋"
+    model.pending = .reading("はし")
+    model.confirm()
+    #expect(h.choices("はし").isEmpty)
+    #expect(!settings.current.history)
+}

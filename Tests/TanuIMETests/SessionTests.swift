@@ -378,6 +378,7 @@ func startupFailureProtectsHistoryUntilFirstSuccessfulLoad(script: String) throw
     try script.write(to: url, atomically: true, encoding: .utf8)
     let settings = Settings(url: url, store: defaults)
     #expect(settings.failed)
+    #expect(settings.historySuspended)
     #expect(!settings.current.history)
     #expect(!settings.current.saveHistory)
     #expect(settings.history.choice("読み1") == nil)
@@ -399,6 +400,7 @@ func startupFailureProtectsHistoryUntilFirstSuccessfulLoad(script: String) throw
     settings.reload()
     #expect(!settings.failed)
     #expect(settings.current.history)
+    #expect(!settings.historySuspended)
     #expect(settings.history.choice("読み513") == "表記513")
     settings.history.learn("はし", "箸")
     #expect(defaults.array(forKey: "Choices") as? [[String]] == [["はし", "箸"]] + saved)
@@ -626,6 +628,13 @@ func startupFailureProtectsHistoryUntilFirstSuccessfulLoad(script: String) throw
     next.config.history = false
     next.insert("ぴんどめ", literal: true)
     #expect(next.preview() == initial)
+    let snapshot = history.snapshot()
+    let whole = try #require(snapshot.rows.first { $0.compound })
+    #expect(history.delete(.entry(whole.id), from: snapshot))
+    let restored = History(store: defaults)
+    #expect(restored.choice("ぴんどめ") == nil)
+    #expect(restored.choice("ぴん") == "ピン")
+    #expect(restored.choice("どめ") == suffix)
 }
 
 @MainActor @Test func learnedSegmentBeforeAutomaticSplit() throws {

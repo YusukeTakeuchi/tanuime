@@ -259,7 +259,9 @@ final class Settings {
     }
 
     // Assign outside init so loaded.didSet also disables persistence in History.
+    private(set) var historySuspended = false
     private func suspendHistory() {
+        historySuspended = true
         var fallback = Configuration()
         fallback.history = false
         fallback.saveHistory = false
@@ -273,11 +275,14 @@ final class Settings {
     private func reload(url: URL, automatic: Bool) {
         if url == file { lastRead = Revision(url) }
         do {
-            loaded = try Configuration(file: url, onLuaError: onLuaError)
+            let configuration = try Configuration(file: url, onLuaError: onLuaError)
+            historySuspended = false
+            loaded = configuration
             failure = nil
             if automatic { onAutomaticReload?() }
         } catch CocoaError.fileReadNoSuchFile {
             guard !automatic else { return }
+            historySuspended = false
             loaded = Configuration()
             failure = nil
         } catch ConfigError.lua(let message) {

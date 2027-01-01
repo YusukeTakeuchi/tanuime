@@ -137,7 +137,10 @@ ime.setup{history_limit = 1024}
 
 旧設定の `defaults write` で指定した `SaveHistory` は参照しません。以前に保存を止めていた場合は、Lua で `save_history = false` を指定してください。
 
-保存済みの履歴も削除するには、`save_history = false` にして設定を再読み込みした後、ターミナルで `defaults delete local.inputmethod.TanuIME Choices` を実行します。
+入力メニューの「学習履歴を管理…」で[履歴の確認と削除](learning-history.md)ができます。`history=false` でも管理できます。起動時に設定の読み込みに失敗した場合は、読み込みに成功するまで管理も停止します。
+
+- `save_history=true` では保存済み履歴が対象です。上限を下げた直後など、メモリにない読みには「変換対象外」と表示します。個別削除でほかの読みを繰り上げたり削除したりすることはありません。
+- `save_history=false` では一時履歴だけが対象です。保存済み履歴を学習停止のまま削除するには、`history=false, save_history=true` にして設定を再読み込みし、「保存済み」と表示されていることを確認して削除してください。保存を再開すると一時履歴は失われます。
 
 ## キーに割り当てる操作
 

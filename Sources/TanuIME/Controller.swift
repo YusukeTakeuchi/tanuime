@@ -275,7 +275,19 @@ final class Controller: IMKInputController {
         auto.state = settings.autoReload ? .on : .off
         let item = menu.addItem(withTitle: "Lua を一時的に無効化", action: #selector(toggleLua(_:)), keyEquivalent: "")
         item.state = settings.disabled ? .on : .off
+        menu.addItem(.separator())
+        let manage = menu.addItem(withTitle: "学習履歴を管理…", action: #selector(manageHistory(_:)), keyEquivalent: "")
+        if settings.historySuspended {
+            manage.title += "（設定エラー）"
+            manage.action = nil
+            manage.isEnabled = false
+        }
         return menu
+    }
+
+    @objc func manageHistory(_ sender: Any?) {
+        guard !Settings.shared.historySuspended else { return }
+        HistoryWindow.shared.show()
     }
 
     @objc func editLua(_ sender: Any?) {
