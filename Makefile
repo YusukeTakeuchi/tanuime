@@ -5,12 +5,12 @@ DEST := $(HOME)/Library/Input Methods/TanuIME.app
 
 .PHONY: app install test
 app: test
+	test "$(APP)" = ".build/TanuIME.app"
+	rm -rf "$(APP)"
 	mkdir -p $(CONTENTS)/MacOS $(RES)/ja.lproj
 	cp .build/release/TanuIME $(CONTENTS)/MacOS/
-	# ditto merges bundles, so remove both llama files left by older builds.
-	rm -rf $(CONTENTS)/Frameworks/llama.framework
-	rm -f $(RES)/llama-LICENSE
-	ditto .build/release/*WithDefaultDictionary.bundle/Dictionary $(RES)/Dictionary
+	# The p directory is only used for post-composition predictions.
+	rsync -a --exclude='/p/' --exclude='.gitkeep' .build/release/*WithDefaultDictionary.bundle/Dictionary/ $(RES)/Dictionary/
 	install -m 644 .build/checkouts/AzooKeyKanaKanjiConverter/Sources/*WithDefaultDictionary/azooKey_dictionary_storage/LICENSE $(RES)/Dictionary-LICENSE
 	install -m 644 Scripts/Lua-LICENSE $(RES)/Lua-LICENSE
 	swift Scripts/Bundle.swift $(CONTENTS)
@@ -23,7 +23,7 @@ test:
 	swift test -c release
 
 install: app
-	ditto $(APP) "$(DEST)"
-	rm -rf "$(DEST)/Contents/Frameworks/llama.framework"
-	rm -f "$(DEST)/Contents/Resources/llama-LICENSE"
+	test "$$(basename "$(DEST)")" = TanuIME.app && test ! -L "$(DEST)"
+	mkdir -p "$(DEST)"
+	rsync -ac --delete "$(APP)/" "$(DEST)/"
 	codesign --verify --strict "$(DEST)"

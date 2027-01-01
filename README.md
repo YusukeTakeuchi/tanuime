@@ -23,7 +23,7 @@ make test
 
 ## macOS に追加する
 
-1. `make install` でアドホック署名したアプリを `~/Library/Input Methods/TanuIME.app` にコピーします。
+1. `make install` でアプリを毎回空のバンドルから構築し、アドホック署名して `~/Library/Input Methods/TanuIME.app` に同期します。更新時は、新しいビルドに含まれないファイルがインストール先のアプリ内から削除されます。
 2. ログアウトして再ログインします。
 3. システム設定 → キーボード → テキスト入力 → 編集 → ＋ で「日本語」から TanuIME を追加します。ひらがなと英数の両モードを有効にしてください。
 4. 入力メニューで TanuIME を選び、テキストエディットで「かな」→ `nihongo` → Space → Return を試します。
