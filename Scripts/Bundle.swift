@@ -6,7 +6,7 @@ func menuIcon(japanese: Bool) -> Data {
     let size = NSSize(width: 16, height: 16)
     var images = [NSBitmapImageRep]()
     let label = NSAttributedString(string: japanese ? "あ" : "A", attributes: [
-        .font: NSFont.systemFont(ofSize: japanese ? 9 : 10, weight: .bold)
+        .font: NSFont.systemFont(ofSize: 32, weight: .bold)
     ])
     let line = CTLineCreateWithAttributedString(label)
     let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
@@ -20,49 +20,21 @@ func menuIcon(japanese: Bool) -> Data {
         ctx.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
         ctx.clear(CGRect(origin: .zero, size: size))
         ctx.setFillColor(CGColor(gray: 0, alpha: 1))
-        func oval(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
-            ctx.fillEllipse(in: CGRect(x: x, y: y, width: w, height: h))
-        }
 
-        // Stagger the face and mode glyph to preserve the tanuki's proportions.
-        ctx.saveGState()
-        ctx.translateBy(x: 0, y: 5)
-        ctx.scaleBy(x: 0.72, y: 0.68)
-        // Rounded ears and a wide, low cheek line. Cutouts show the menu background.
-        oval(0.5, 8.8, 4.7, 4.7)
-        oval(9.8, 8.8, 4.7, 4.7)
-        oval(0, 0.6, 15, 11.5)
-        // A leaf tucked between the ears.
-        ctx.move(to: CGPoint(x: 5.4, y: 12.7))
-        ctx.addQuadCurve(to: CGPoint(x: 10.1, y: 15.4), control: CGPoint(x: 6, y: 15.9))
-        ctx.addQuadCurve(to: CGPoint(x: 5.4, y: 12.7), control: CGPoint(x: 9.4, y: 12.3))
+        // Keep the ears above the rounded face and cut the mode out of its center.
+        let face = CGRect(x: 0, y: 0, width: 16, height: 14)
+        ctx.fillEllipse(in: CGRect(x: 0, y: 10, width: 6, height: 6))
+        ctx.fillEllipse(in: CGRect(x: 10, y: 10, width: 6, height: 6))
+        ctx.addPath(CGPath(roundedRect: face, cornerWidth: 4, cornerHeight: 4, transform: nil))
         ctx.fillPath()
-        ctx.setBlendMode(.clear)
-        oval(1, 1.7, 13, 6.5)
-        ctx.setBlendMode(.normal)
-        for side: CGFloat in [-1, 1] {
-            ctx.saveGState()
-            ctx.translateBy(x: 7.5 + side * 3.6, y: 6.6)
-            ctx.rotate(by: -side * 0.53)
-            oval(-3.5, -2.1, 7, 4.2)
-            ctx.restoreGState()
-        }
-        oval(6, 2.8, 3, 2)
-        ctx.setBlendMode(.clear)
-        oval(3.6, 6, 1.95, 2.1)
-        oval(9.45, 6, 1.95, 2.1)
-        ctx.setBlendMode(.normal)
-        ctx.restoreGState()
-        let labelOrigin = CGPoint(x: 11.85 - bounds.midX, y: 4.25 - bounds.midY)
+
+        // Match the visible glyph height for both あ and A.
+        let glyphScale = 11 / bounds.height
+        ctx.setBlendMode(.destinationOut)
+        ctx.translateBy(x: face.midX, y: face.midY)
+        ctx.scaleBy(x: glyphScale, y: glyphScale)
         ctx.textMatrix = .identity
-        ctx.textPosition = labelOrigin
-        ctx.saveGState()
-        ctx.setBlendMode(.clear)
-        ctx.setTextDrawingMode(.fillStroke)
-        ctx.setLineWidth(1.5)
-        CTLineDraw(line, ctx)
-        ctx.restoreGState()
-        ctx.textPosition = labelOrigin
+        ctx.textPosition = CGPoint(x: -bounds.midX, y: -bounds.midY)
         CTLineDraw(line, ctx)
         rep.size = size
         images.append(rep)
