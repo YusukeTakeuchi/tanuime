@@ -7,10 +7,9 @@ DEST := $(HOME)/Library/Input Methods/TanuIME.app
 app: test
 	mkdir -p $(CONTENTS)/MacOS $(RES)/ja.lproj
 	cp .build/release/TanuIME $(CONTENTS)/MacOS/
-	mkdir -p $(CONTENTS)/Frameworks
-	ditto .build/release/llama.framework $(CONTENTS)/Frameworks/llama.framework
-	codesign --force --sign - $(CONTENTS)/Frameworks/llama.framework
-	install_name_tool -add_rpath @executable_path/../Frameworks $(CONTENTS)/MacOS/TanuIME
+	# ditto merges bundles, so remove both llama files left by older builds.
+	rm -rf $(CONTENTS)/Frameworks/llama.framework
+	rm -f $(RES)/llama-LICENSE
 	ditto .build/release/*WithDefaultDictionary.bundle/Dictionary $(RES)/Dictionary
 	install -m 644 .build/checkouts/AzooKeyKanaKanjiConverter/Sources/*WithDefaultDictionary/azooKey_dictionary_storage/LICENSE $(RES)/Dictionary-LICENSE
 	install -m 644 Scripts/Lua-LICENSE $(RES)/Lua-LICENSE
@@ -25,4 +24,6 @@ test:
 
 install: app
 	ditto $(APP) "$(DEST)"
+	rm -rf "$(DEST)/Contents/Frameworks/llama.framework"
+	rm -f "$(DEST)/Contents/Resources/llama-LICENSE"
 	codesign --verify --strict "$(DEST)"
