@@ -149,7 +149,7 @@ final class History {
         }
     }
 
-    // Reject stale confirmations even if a re-learn produced identical rows.
+    // Reject stale deletions even if a re-learn produced identical rows.
     func delete(_ target: Deletion, from snapshot: Snapshot) -> Bool {
         guard revision == snapshot.revision,
               snapshot.rows.contains(where: { target.matches($0.id) }) else { return false }

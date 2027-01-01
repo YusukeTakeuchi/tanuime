@@ -6,9 +6,9 @@ private final class HistoryPanel: NSPanel {
 
     // NSPanel normally closes on Escape. A confirmation should only go back.
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, let model, model.pending != nil,
+        if event.type == .keyDown, let model, model.pendingAll != nil,
            [kVK_Escape, kVK_Return, kVK_ANSI_KeypadEnter].contains(Int(event.keyCode)) {
-            model.pending = nil
+            model.pendingAll = nil
             return
         }
         super.sendEvent(event)
@@ -59,7 +59,7 @@ final class HistoryModel: ObservableObject {
         didSet { if query != oldValue { selection = nil } }
     }
     @Published var selection: History.Row.ID?
-    @Published var pending: History.Deletion?
+    @Published var pendingAll: History.Snapshot?
     @Published var message = ""
 
     init(settings: Settings) {
@@ -76,18 +76,30 @@ final class HistoryModel: ObservableObject {
     }
 
     private func refresh() {
-        if pending != nil {
-            pending = nil
-            message = "履歴または設定が変わったため削除を中止しました。もう一度選択してください。"
-        }
+        message = pendingAll == nil ? "" : "履歴または設定が変わったため、全件削除を中止しました。"
+        pendingAll = nil
         selection = nil
         snapshot = settings.history.snapshot()
     }
 
-    func confirm() {
-        guard let pending else { return }
-        self.pending = nil
-        if settings.history.delete(pending, from: snapshot) {
+    var canDeleteAll: Bool { query.isEmpty && !snapshot.rows.isEmpty }
+
+    func requestDeletion(_ target: History.Deletion, from displayed: History.Snapshot) {
+        if case .all = target {
+            if canDeleteAll { pendingAll = displayed }
+            return
+        }
+        delete(target, from: displayed)
+    }
+
+    func confirmAll() {
+        guard let displayed = pendingAll else { return }
+        pendingAll = nil
+        delete(.all, from: displayed)
+    }
+
+    private func delete(_ target: History.Deletion, from displayed: History.Snapshot) {
+        if settings.history.delete(target, from: displayed) {
             message = "削除しました。辞書にある表記は引き続き候補に出ることがあります。"
         } else {
             refresh()
@@ -105,8 +117,16 @@ private struct HistoryView: View {
             if !model.snapshot.persistent {
                 Text("保存済みの履歴は表示・削除されません。").foregroundStyle(.secondary)
             }
-            if let pending = model.pending {
-                confirmation(pending)
+            if model.pendingAll != nil {
+                Text("上記の履歴をすべて削除しますか？").font(.title2)
+                Text("この操作は取り消せません。")
+                Spacer()
+                HStack {
+                    Spacer()
+                    Button("すべて削除", role: .destructive) { model.confirmAll() }
+                    Button("キャンセル") { model.pendingAll = nil }
+                        .keyboardShortcut(.defaultAction)
+                }
             } else {
                 listing
             }
@@ -116,7 +136,9 @@ private struct HistoryView: View {
     }
 
     private var listing: some View {
-        let rows = model.snapshot.filtered(by: model.query)
+        let displayed = model.snapshot
+        let rows = displayed.filtered(by: model.query)
+        let selected = model.selection
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -139,44 +161,29 @@ private struct HistoryView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            Text(model.message.isEmpty ? "読みごとに最近学習した順で表示します。" : model.message)
+            if let selected, !model.query.isEmpty {
+                let hidden = displayed.rows.filter { $0.id.reading == selected.reading }.count
+                    - rows.filter { $0.id.reading == selected.reading }.count
+                if hidden > 0 {
+                    Text("「この読みを削除」は検索結果にない表記も含みます（\(hidden)件）。")
+                        .font(.callout)
+                }
+            } else if !model.message.isEmpty {
+                Text(model.message).font(.callout).foregroundStyle(.secondary)
+            }
+            Text("表記・読みの削除は即時に反映されます。全件削除のみ確認画面が開きます。")
                 .font(.callout).foregroundStyle(.secondary)
             HStack {
-                Button("選択した表記を削除…") {
-                    if let id = model.selection { model.pending = .entry(id) }
-                }.disabled(model.selection == nil)
-                Button("この読みを削除…") {
-                    if let id = model.selection { model.pending = .reading(id.reading) }
-                }.disabled(model.selection == nil)
+                Button("選択した表記を削除", role: .destructive) {
+                    if let selected { model.requestDeletion(.entry(selected), from: displayed) }
+                }.disabled(selected == nil)
+                Button("この読みを削除", role: .destructive) {
+                    if let selected { model.requestDeletion(.reading(selected.reading), from: displayed) }
+                }.disabled(selected == nil)
                 Spacer()
-                Button("履歴をすべて削除…") { model.pending = .all }
-                    .disabled(!model.query.isEmpty || rows.isEmpty)
-            }
-        }
-    }
-
-    private func confirmation(_ target: History.Deletion) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            switch target {
-            case .all:
-                Text("上記の履歴をすべて削除しますか？").font(.title2)
-                Spacer()
-            case .entry, .reading:
-                Text("次の履歴を削除しますか？").font(.title2)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(model.snapshot.rows.filter { target.matches($0.id) }) { row in
-                            Text("\(row.id.reading) → \(row.id.text)")
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            Text("この操作は取り消せません。").bold()
-            HStack {
-                Spacer()
-                Button("削除", role: .destructive) { model.confirm() }
-                Button("キャンセル") { model.pending = nil }
-                    .keyboardShortcut(.defaultAction)
+                Button("履歴をすべて削除…") {
+                    model.requestDeletion(.all, from: displayed)
+                }.disabled(!model.canDeleteAll)
             }
         }
     }

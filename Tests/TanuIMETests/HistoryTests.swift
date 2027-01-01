@@ -60,7 +60,7 @@ import Testing
     #expect(store.object(forKey: "Choices") == nil)
 }
 
-@MainActor @Test func confirmationAndStorageChanges() throws {
+@MainActor @Test func immediateDeletionAndStorageChanges() throws {
     let name = UUID().uuidString
     let store = try #require(UserDefaults(suiteName: name))
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
@@ -74,23 +74,44 @@ import Testing
     h.learn("はし", "橋")
     let model = HistoryModel(settings: settings)
     model.query = "橋"
-    model.pending = .reading("はし")
-    model.pending = nil
+    #expect(!model.canDeleteAll)
+    model.requestDeletion(.all, from: model.snapshot)
+    #expect(model.pendingAll == nil)
     #expect(model.snapshot.rows.count == 2)
-    let before = model.snapshot
-    model.pending = .reading("はし")
+    let key = try #require(model.snapshot.filtered(by: "橋").first?.id)
+    model.selection = key
+    model.requestDeletion(.entry(key), from: model.snapshot)
+    #expect(model.selection == nil)
+    #expect(h.choice("はし") == "箸")
     h.learn("はし", "橋")
-    #expect(model.pending == nil)
-    #expect(!h.delete(.all, from: before))
+    let before = model.snapshot
+    model.selection = key
+    h.learn("はし", "橋")
+    #expect(model.selection == nil)
+    model.requestDeletion(.entry(key), from: before)
+    #expect(h.choice("はし") == "橋")
     model.query = ""
-    model.pending = .all
+    #expect(model.canDeleteAll)
+    model.requestDeletion(.all, from: model.snapshot)
+    #expect(model.pendingAll != nil)
+    #expect(h.choices("はし").count == 2)
+    model.pendingAll = nil
+    model.confirmAll()
+    #expect(h.choices("はし").count == 2)
+    model.requestDeletion(.all, from: model.snapshot)
+    h.learn("はし", "橋")
+    #expect(model.pendingAll == nil)
+    model.requestDeletion(.all, from: model.snapshot)
     try "require('tanuime').setup{save_history=false}".write(to: url, atomically: true, encoding: .utf8)
     settings.reload()
-    #expect(model.pending == nil)
     #expect(!model.snapshot.persistent)
     h.learn("はし", "橋")
-    model.pending = .all
-    model.confirm()
+    #expect(model.pendingAll == nil)
+    model.confirmAll()
+    #expect(model.snapshot.rows.count == 1)
+    model.requestDeletion(.all, from: model.snapshot)
+    #expect(model.snapshot.rows.count == 1)
+    model.confirmAll()
     #expect(model.snapshot.rows.isEmpty)
     try "require('tanuime').setup{history=false}".write(to: url, atomically: true, encoding: .utf8)
     settings.reload()
@@ -100,8 +121,7 @@ import Testing
     settings.reload()
     #expect(settings.failed && !settings.historySuspended)
     model.query = "橋"
-    model.pending = .reading("はし")
-    model.confirm()
+    model.requestDeletion(.reading("はし"), from: model.snapshot)
     #expect(h.choices("はし").isEmpty)
     #expect(!settings.current.history)
 }
