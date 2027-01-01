@@ -52,19 +52,36 @@ final class HistoryWindow: NSObject, NSWindowDelegate {
 }
 
 @MainActor
-final class HistoryModel: ObservableObject {
+@Observable
+final class HistoryModel {
     private let settings: Settings
-    @Published private(set) var snapshot: History.Snapshot
-    @Published var query = "" {
-        didSet { if query != oldValue { selection = nil } }
+    private(set) var snapshot: History.Snapshot
+    var query = "" {
+        didSet {
+            guard query != oldValue else { return }
+            selection = nil
+            results = snapshot.filtered(by: query)
+        }
     }
-    @Published var selection: History.Row.ID?
-    @Published var pendingAll: History.Snapshot?
-    @Published var message = ""
+    // Row selection must not repeat the search or recount hidden spellings.
+    private(set) var results: (rows: [History.Row], hiddenCounts: [String: Int])
+    var selection: History.Row.ID? {
+        didSet {
+            let count = selection.map { results.hiddenCounts[$0.reading] ?? 0 }
+            if selectedHiddenCount != count { selectedHiddenCount = count }
+        }
+    }
+    // nil means no selection. Moving between rows with the same warning
+    // leaves the controls unchanged.
+    private(set) var selectedHiddenCount: Int?
+    var pendingAll: History.Snapshot?
+    var message = ""
 
     init(settings: Settings) {
         self.settings = settings
-        snapshot = settings.history.snapshot()
+        let initial = settings.history.snapshot()
+        snapshot = initial
+        results = initial.filtered(by: "")
         settings.history.onChange = { [weak self] in self?.refresh() }
     }
 
@@ -80,6 +97,7 @@ final class HistoryModel: ObservableObject {
         pendingAll = nil
         selection = nil
         snapshot = settings.history.snapshot()
+        results = snapshot.filtered(by: query)
     }
 
     var canDeleteAll: Bool { query.isEmpty && !snapshot.rows.isEmpty }
@@ -109,7 +127,7 @@ final class HistoryModel: ObservableObject {
 }
 
 private struct HistoryView: View {
-    @ObservedObject var model: HistoryModel
+    @Bindable var model: HistoryModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -136,9 +154,7 @@ private struct HistoryView: View {
     }
 
     private var listing: some View {
-        let displayed = model.snapshot
-        let rows = displayed.filtered(by: model.query)
-        let selected = model.selection
+        let rows = model.results.rows
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -161,25 +177,35 @@ private struct HistoryView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            if let selected, !model.query.isEmpty {
-                let hidden = displayed.rows.filter { $0.id.reading == selected.reading }.count
-                    - rows.filter { $0.id.reading == selected.reading }.count
-                if hidden > 0 {
+            HistoryActions(model: model)
+        }
+    }
+}
+
+private struct HistoryActions: View {
+    let model: HistoryModel
+
+    var body: some View {
+        let displayed = model.snapshot
+        let hidden = model.selectedHiddenCount
+        return VStack(alignment: .leading, spacing: 12) {
+            Group {
+                if let hidden, hidden > 0 {
                     Text("「この読みを削除」は検索結果にない表記も含みます（\(hidden)件）。")
-                        .font(.callout)
+                } else if !model.message.isEmpty && hidden == nil {
+                    Text(model.message)
+                } else {
+                    Text("表記・読みの削除は即時に反映されます。全件削除のみ確認画面が開きます。")
                 }
-            } else if !model.message.isEmpty {
-                Text(model.message).font(.callout).foregroundStyle(.secondary)
             }
-            Text("表記・読みの削除は即時に反映されます。全件削除のみ確認画面が開きます。")
-                .font(.callout).foregroundStyle(.secondary)
+            .font(.callout).foregroundStyle((hidden ?? 0) > 0 ? .primary : .secondary)
             HStack {
                 Button("選択した表記を削除", role: .destructive) {
-                    if let selected { model.requestDeletion(.entry(selected), from: displayed) }
-                }.disabled(selected == nil)
+                    if let selected = model.selection { model.requestDeletion(.entry(selected), from: displayed) }
+                }.disabled(hidden == nil)
                 Button("この読みを削除", role: .destructive) {
-                    if let selected { model.requestDeletion(.reading(selected.reading), from: displayed) }
-                }.disabled(selected == nil)
+                    if let selected = model.selection { model.requestDeletion(.reading(selected.reading), from: displayed) }
+                }.disabled(hidden == nil)
                 Spacer()
                 Button("履歴をすべて削除…") {
                     model.requestDeletion(.all, from: displayed)

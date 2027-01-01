@@ -115,9 +115,15 @@ final class History {
         let readingCount: Int
         var persistent: Bool { saved != nil }
 
-        func filtered(by query: String) -> [Row] {
-            guard !query.isEmpty else { return rows }
-            return rows.filter { $0.id.reading.contains(query) || $0.id.text.contains(query) }
+        func filtered(by query: String) -> (rows: [Row], hiddenCounts: [String: Int]) {
+            guard !query.isEmpty else { return (rows, [:]) }
+            var hidden: [String: Int] = [:]
+            let visible = rows.filter { row in
+                if row.id.reading.contains(query) || row.id.text.contains(query) { return true }
+                hidden[row.id.reading, default: 0] += 1
+                return false
+            }
+            return (visible, hidden)
         }
     }
 

@@ -20,10 +20,10 @@ import Testing
     }
     let original = history.snapshot()
     #expect(original.readingCount == 1)
-    #expect(original.filtered(by: "はし").map(\.id.text) == ["橋", "箸"])
+    #expect(original.filtered(by: "はし").rows.map(\.id.text) == ["橋", "箸"])
     typeHashi()
     session.cycle()
-    let key = try #require(original.filtered(by: "橋").first?.id)
+    let key = try #require(original.filtered(by: "橋").rows.first?.id)
     #expect(history.delete(.entry(key), from: original))
     #expect(session.display == "橋")
     session.discard()
@@ -78,7 +78,7 @@ import Testing
     model.requestDeletion(.all, from: model.snapshot)
     #expect(model.pendingAll == nil)
     #expect(model.snapshot.rows.count == 2)
-    let key = try #require(model.snapshot.filtered(by: "橋").first?.id)
+    let key = try #require(model.results.rows.first?.id)
     model.selection = key
     model.requestDeletion(.entry(key), from: model.snapshot)
     #expect(model.selection == nil)
@@ -124,4 +124,40 @@ import Testing
     model.requestDeletion(.reading("はし"), from: model.snapshot)
     #expect(h.choices("はし").isEmpty)
     #expect(!settings.current.history)
+}
+
+@MainActor @Test func historySelectionAndSearchResults() throws {
+    let name = UUID().uuidString
+    let store = try #require(UserDefaults(suiteName: name))
+    defer { store.removePersistentDomain(forName: name) }
+    let settings = Settings(url: FileManager.default.temporaryDirectory.appendingPathComponent(name), store: store)
+    let history = settings.history
+    history.learn("はし", "箸")
+    history.learn("はし", "橋")
+    history.learn("はしら", "柱")
+    let model = HistoryModel(settings: settings)
+    model.query = "橋"
+    let bridge = try #require(model.results.rows.first?.id)
+    model.selection = bridge
+    #expect(model.results.rows.map(\.id) == [bridge])
+    #expect(model.selectedHiddenCount == 1)
+    history.learn("はし", "端")
+    #expect(model.selection == nil)
+    #expect(model.selectedHiddenCount == nil)
+    model.selection = bridge
+    #expect(model.selectedHiddenCount == 2)
+    model.requestDeletion(.entry(bridge), from: model.snapshot)
+    #expect(model.results.rows.isEmpty)
+    model.query = "はし"
+    #expect(model.results.rows.map(\.id.text) == ["端", "箸", "柱"])
+    #expect(model.results.hiddenCounts.isEmpty)
+    model.selection = model.results.rows.first?.id
+    #expect(model.selectedHiddenCount == 0)
+    model.selection = model.results.rows.last?.id
+    #expect(model.selectedHiddenCount == 0)
+    #expect(model.selection?.text == "柱")
+    model.query = ""
+    #expect(model.selectedHiddenCount == nil)
+    #expect(model.selection == nil)
+    #expect(model.results.rows.count == 3)
 }
