@@ -187,9 +187,16 @@ final class Session {
     private(set) var active = 0
     init(history: History) { self.history = history }
     var current: Segment? { parts.isEmpty ? nil : parts[active] }
+    private var romanStyle: InputStyle { romanTable?.style ?? .roman2kana }
+    private func endsInRomanN(_ text: ComposingText) -> Bool {
+        // Mid-string edits can leave an invisible separator after the last character.
+        guard text.convertTarget.last == "n",
+              let last = text.input.last(where: { $0.piece != .compositionSeparator }) else { return false }
+        return last.inputStyle == romanStyle && last.piece == .character("n")
+    }
     var reading: String {
         let text = input.convertTarget
-        return text.hasSuffix("n") ? String(text.dropLast()) + "ん" : text
+        return endsInRomanN(input) ? String(text.dropLast()) + "ん" : text
     }
     var display: String { parts.isEmpty ? input.convertTarget : parts.map(\.value).joined() }
     var selection: NSRange {
@@ -203,11 +210,11 @@ final class Session {
         // Retain the same table across reloads until this composition ends.
         if input.isEmpty { romanTable = config.romanTable }
         // Let the romanization table consume both n's in ん (nni → んい, nnni → んに).
-        if literal && input.convertTargetBeforeCursor.last == "n" {
+        if literal && endsInRomanN(input.isAtEndIndex ? input : input.prefixToCursorPosition()) {
             input.deleteBackwardFromCursorPosition(count: 1)
             input.insertAtCursorPosition("ん", inputStyle: .direct)
         }
-        input.insertAtCursorPosition(text, inputStyle: literal ? .direct : (romanTable?.style ?? .roman2kana))
+        input.insertAtCursorPosition(text, inputStyle: literal ? .direct : romanStyle)
     }
     func cancel() {
         if parts.isEmpty { discard(); return }

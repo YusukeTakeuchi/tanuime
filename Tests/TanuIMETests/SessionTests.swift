@@ -157,6 +157,33 @@ import Testing
     }
 }
 
+@MainActor @Test func literalFinalN() {
+    let s = Session(history: History())
+    s.insert("Amazon", literal: true)
+    #expect(s.reading == "Amazon")
+    #expect(s.finish() == "Amazon")
+
+    s.insert("Amazon", literal: true)
+    s.insert("。", literal: true)
+    #expect(s.display == "Amazon。")
+    #expect(s.finish() == "Amazon。")
+}
+
+@MainActor @Test func nasalAtCursorUsesLocalInputStyle() {
+    let s = Session(history: History())
+    s.insert("Amazon", literal: true)
+    s.insert("n")
+    s.move(-1)
+    s.insert("。", literal: true)
+    #expect(s.finish() == "Amazon。ん")
+
+    s.insert("Amazon", literal: true)
+    s.move(-6)
+    s.insert("n")
+    s.insert("。", literal: true)
+    #expect(s.finish() == "ん。Amazon")
+}
+
 @MainActor @Test func nasalBeforePunctuation() {
     let s = Session(history: History())
     for c in "hon" { s.insert(String(c)) }
