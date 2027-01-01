@@ -74,7 +74,8 @@ let contents = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let identifier = "local.inputmethod.TanuIME"
 var modes = [String: [String: Any]]()
 var order = [String]()
-var names = [String: String]()
+let bundleName = "TanuIME"
+var names = ["CFBundleName": bundleName]
 for japanese in [true, false] {
     let name = japanese ? "Japanese" : "Roman"
     let key = "com.apple.inputmethod." + name
@@ -92,7 +93,7 @@ for japanese in [true, false] {
     try menuIcon(japanese: japanese).write(to: contents.appendingPathComponent("Resources/" + icon))
 }
 let info: [String: Any] = [
-    "CFBundleIdentifier": identifier, "CFBundleName": "TanuIME", "CFBundleExecutable": "TanuIME",
+    "CFBundleIdentifier": identifier, "CFBundleName": bundleName, "CFBundleExecutable": "TanuIME",
     "CFBundleVersion": "3", "CFBundleShortVersionString": "0.1", "CFBundlePackageType": "APPL",
     "CFBundleDevelopmentRegion": "ja", "LSBackgroundOnly": true, "LSMinimumSystemVersion": "14.0",
     "InputMethodConnectionName": identifier + "_Connection",
